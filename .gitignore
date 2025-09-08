@@ -1,0 +1,43 @@
+# Archivos del sistema
+.DS_Store
+Thumbs.db
+
+# Archivos de configuración del IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Archivos de logs
+*.log
+error_log
+access_log
+
+# Archivos temporales
+*.tmp
+*.temp
+
+# Archivos de backup
+*.bak
+*.backup
+
+# Archivos de base de datos (si usas SQLite)
+*.db
+*.sqlite
+*.sqlite3
+
+# Archivos de configuración sensibles
+config.php
+.env
+
+# Carpetas de dependencias (si usas Composer)
+vendor/
+node_modules/
+
+# Archivos de cache
+cache/
+tmp/
+
+# Archivos subidos por usuarios
+uploads/
+files/
