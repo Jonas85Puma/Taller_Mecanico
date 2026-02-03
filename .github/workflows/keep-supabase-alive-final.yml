@@ -1,0 +1,77 @@
+name: Keep Supabase Alive - Taller Mecanico Recuperado
+
+on:
+  schedule:
+    - cron: '0 9 * * 1,4'  # Lunes y Jueves a las 9 AM UTC
+  workflow_dispatch:  # Permite ejecución manual desde GitHub UI
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install dependencies
+        run: npm install @supabase/supabase-js
+
+      - name: Test Supabase Connection
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          node -e "
+          (async () => {
+            try {
+              const { createClient } = require('@supabase/supabase-js');
+              const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
+              
+              // Hacer una consulta simple para mantener activa la BD
+              const { data, error } = await supabase
+                .from('clientes')
+                .select('id')
+                .limit(1);
+              
+              if (error) {
+                console.error('❌ Error en consulta:', error.message);
+                throw error;
+              }
+              
+              console.log('✅ Ping exitoso - Base de datos activa');
+              console.log('📊 Datos recuperados:', data?.length || 0, 'registros');
+              console.log('🎯 Proyecto: Taller_Mecanico_Recuperado');
+              
+            } catch (err) {
+              console.error('❌ Error:', err.message);
+              console.log('💡 Verifica que el proyecto esté activo en Supabase');
+              console.log('🌐 Dashboard: https://app.supabase.com');
+              process.exit(1);
+            }
+          })();
+          "
+
+      - name: Verificar estado de la base de datos
+        if: success()
+        run: |
+          echo "✅ Base de datos verificada y activa"
+          echo "📅 Última verificación: $(date)"
+          echo "🎯 Proyecto: Taller_Mecanico_Recuperado"
+          echo "🌐 URL: https://efjujmwmfrbdnsfmrfhg.supabase.co"
+          
+      - name: Notificar en caso de error
+        if: failure()
+        run: |
+          echo "❌ Falló la verificación de la base de datos"
+          echo "📅 Hora del error: $(date)"
+          echo "🔧 Por favor revisa:"
+          echo "   - Credenciales en GitHub Secrets"
+          echo "   - Estado del proyecto en Supabase Dashboard"
+          echo "   - URL: https://app.supabase.com"
+          echo "   - Proyecto: Taller_Mecanico_Recuperado"
+          echo "   - Secrets requeridos: SUPABASE_URL y SUPABASE_KEY"
