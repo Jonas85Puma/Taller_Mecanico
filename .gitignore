@@ -29,6 +29,15 @@ access_log
 # Archivos de configuración sensibles
 config.php
 .env
+.env.local
+.env*.local
+.env.*
+api/.env
+frontend/.env
+frontend/.env.local
+
+# Gemini AI
+.gemini/
 
 # Carpetas de dependencias (si usas Composer)
 vendor/
