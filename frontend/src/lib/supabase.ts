@@ -4,26 +4,20 @@ import type { Database } from '../types/database'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-console.log('🔧 Supabase Configuration:', {
-  status: supabaseUrl && supabaseAnonKey ? 'SET' : 'MISSING',
-  url: supabaseUrl ? '✅ Configured' : '❌ Missing',
-  key: supabaseAnonKey ? '✅ Configured' : '❌ Missing'
-})
-
+// Supabase client configuration (production - no logs)
 if (!supabaseUrl || !supabaseAnonKey) {
-  console.error('❌ Missing Supabase environment variables:', { supabaseUrl, supabaseAnonKey })
   throw new Error('Missing Supabase environment variables')
 }
 
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
-    // Configurar persistencia de sesión en localStorage
-    storage: window.localStorage,
+    // Configurar persistencia de sesión en sessionStorage (se borra al cerrar navegador)
+    storage: window.sessionStorage,
     // Configurar auto-refresh de tokens
     autoRefreshToken: true,
     // Detectar cambios de sesión
     detectSessionInUrl: true,
-    // HABILITAR persistencia de sesión para mantener login después de recargar
+    // HABILITAR persistencia de sesión (pero solo mientras dure la sesión del navegador)
     persistSession: true,
     // Configurar storage key personalizada
     storageKey: 'taller-mecanico-auth',
@@ -39,16 +33,9 @@ export async function testSupabaseConnection() {
       .from('clientes')
       .select('id')
       .limit(1)
-    
-    if (error) {
-      console.error('❌ Supabase connection test failed:', error)
-      return false
-    }
-    
-    console.log('✅ Supabase connection successful')
-    return true
+
+    return !error
   } catch (err) {
-    console.error('❌ Supabase connection error:', err)
     return false
   }
 }

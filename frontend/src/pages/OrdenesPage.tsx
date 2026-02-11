@@ -28,15 +28,19 @@ import type { OrdenTrabajoConCliente } from '../types/database'
 
 const getStatusBadge = (estado: string) => {
   const statusConfig = {
+    pendiente: { label: 'Pendiente', variant: 'secondary' as const, icon: Clock },
     ticket_inicial: { label: 'Ticket Inicial', variant: 'secondary' as const, icon: Clock },
     recibida: { label: 'Recibida', variant: 'default' as const, icon: FileText },
+    diagnostico: { label: 'En Diagnóstico', variant: 'default' as const, icon: Search },
     en_diagnostico: { label: 'En Diagnóstico', variant: 'default' as const, icon: Search },
+    presupuestado: { label: 'Presupuestado', variant: 'default' as const, icon: FileText },
     cotizada: { label: 'Cotizada', variant: 'default' as const, icon: FileText },
     aprobada: { label: 'Aprobada', variant: 'default' as const, icon: CheckCircle },
     en_progreso: { label: 'En Progreso', variant: 'default' as const, icon: AlertTriangle },
     completada: { label: 'Completada', variant: 'default' as const, icon: CheckCircle },
-    entregada: { label: 'Entregada', variant: 'default' as const, icon: CheckCircle },
-    cancelada: { label: 'Cancelada', variant: 'destructive' as const, icon: AlertTriangle }
+    listo: { label: 'Listo para Entrega', variant: 'default' as const, icon: CheckCircle },
+    entregado: { label: 'Entregado', variant: 'default' as const, icon: CheckCircle },
+    cancelado: { label: 'Cancelado', variant: 'destructive' as const, icon: AlertTriangle }
   }
 
   const config = statusConfig[estado as keyof typeof statusConfig] || { label: 'Desconocido', variant: 'secondary' as const, icon: Clock }
@@ -67,7 +71,7 @@ export const OrdenesPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedOrden, setSelectedOrden] = useState<OrdenTrabajoConCliente | null>(null)
   const [diagnosticModalOpen, setDiagnosticModalOpen] = useState(false)
-  
+
   // Estados para paginación
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(10)
@@ -80,7 +84,7 @@ export const OrdenesPage: React.FC = () => {
     try {
       setLoading(true)
       setError('')
-      
+
       const data = await ordenesTrabajoService.buscarOrdenes(termino, pagina, pageSize)
       console.log('Órdenes cargadas:', data)
       setOrdenes(data.ordenes)
@@ -115,7 +119,7 @@ export const OrdenesPage: React.FC = () => {
   useEffect(() => {
     // Solo ejecutar búsqueda si hay un término de búsqueda
     if (searchTerm.trim() === '') return
-    
+
     const timeoutId = setTimeout(() => {
       console.log('🔍 OrdenesPage: Ejecutando búsqueda:', searchTerm)
       setCurrentPage(1) // Resetear a la primera página en búsquedas
@@ -273,7 +277,7 @@ export const OrdenesPage: React.FC = () => {
                 </Table>
               </div>
             )}
-            
+
             {/* Paginación */}
             {!loading && ordenes.length > 0 && (
               <div className="flex items-center justify-between px-2 py-4 border-t dark:border-t-0">
@@ -289,12 +293,12 @@ export const OrdenesPage: React.FC = () => {
                   >
                     Anterior
                   </Button>
-                  
+
                   <div className="flex items-center gap-1">
                     {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
                       const pageNumber = Math.max(1, Math.min(totalPages - 4, currentPage - 2)) + i
                       if (pageNumber > totalPages) return null
-                      
+
                       return (
                         <Button
                           key={pageNumber}
@@ -308,7 +312,7 @@ export const OrdenesPage: React.FC = () => {
                       )
                     })}
                   </div>
-                  
+
                   <Button
                     variant="outline"
                     size="sm"

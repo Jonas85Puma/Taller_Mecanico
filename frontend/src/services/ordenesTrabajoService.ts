@@ -31,12 +31,12 @@ export class OrdenesTrabajoService {
       .range((pagina - 1) * limite, pagina * limite - 1);
 
     if (error) throw error;
-    
+
     const ordenesTransformadas = (data || []).map(orden => ({
       ...(orden as any),
       cliente_nombre: (orden as any).clientes?.nombre_completo || 'Sin nombre'
     })) as OrdenTrabajoConCliente[];
-    
+
     return {
       ordenes: ordenesTransformadas,
       total: count || 0
@@ -51,7 +51,8 @@ export class OrdenesTrabajoService {
         clientes (*),
         vehiculos (*)
       `, { count: 'exact' })
-      .not('estado', 'in', '("entregado", "cancelado")')
+      .neq('estado', 'entregado')
+      .neq('estado', 'cancelado')
       .order('created_at', { ascending: false })
       .range((pagina - 1) * limite, pagina * limite - 1);
 
@@ -61,7 +62,7 @@ export class OrdenesTrabajoService {
       ...(orden as any),
       cliente_nombre: (orden as any).clientes?.nombre_completo || 'Sin nombre'
     })) as OrdenTrabajoConCliente[];
-    
+
     return {
       ordenes: ordenesTransformadas,
       total: count || 0
@@ -91,11 +92,51 @@ export class OrdenesTrabajoService {
       ...(orden as any),
       cliente_nombre: (orden as any).clientes?.nombre_completo || 'Sin nombre'
     })) as OrdenTrabajoConCliente[];
-    
+
     return {
       ordenes: ordenesTransformadas,
       total: count || 0
     };
+  }
+
+  // Historial por Vehículo
+  async getOrdenesByVehiculo(vehiculoId: string): Promise<OrdenTrabajoConCliente[]> {
+    const { data, error } = await supabase
+      .from('ordenes_trabajo')
+      .select(`
+        *,
+        clientes (*),
+        vehiculos (*)
+      `)
+      .eq('vehiculo_id', vehiculoId)
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    return (data || []).map(orden => ({
+      ...(orden as any),
+      cliente_nombre: (orden as any).clientes?.nombre_completo || 'Sin nombre'
+    })) as OrdenTrabajoConCliente[];
+  }
+
+  // Historial por Cliente
+  async getOrdenesByCliente(clienteId: string): Promise<OrdenTrabajoConCliente[]> {
+    const { data, error } = await supabase
+      .from('ordenes_trabajo')
+      .select(`
+        *,
+        clientes (*),
+        vehiculos (*)
+      `)
+      .eq('cliente_id', clienteId)
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    return (data || []).map(orden => ({
+      ...(orden as any),
+      cliente_nombre: (orden as any).clientes?.nombre_completo || 'Sin nombre'
+    })) as OrdenTrabajoConCliente[];
   }
 
   async buscarOrdenes(termino: string = '', pagina: number = 1, limite: number = 10): Promise<{ ordenes: OrdenTrabajoConCliente[], total: number }> {
@@ -105,7 +146,9 @@ export class OrdenesTrabajoService {
         *,
         clientes!inner (*),
         vehiculos!inner (*)
-      `, { count: 'exact' });
+      `, { count: 'exact' })
+      .neq('estado', 'entregado')
+      .neq('estado', 'cancelado');
 
     if (termino) {
       query = query.or(`numero_orden.cast.text.ilike.%${termino}%,clientes.nombre_completo.ilike.%${termino}%,vehiculos.placa.ilike.%${termino}%`);
@@ -121,7 +164,7 @@ export class OrdenesTrabajoService {
       ...(orden as any),
       cliente_nombre: (orden as any).clientes?.nombre_completo || 'Sin nombre'
     })) as OrdenTrabajoConCliente[];
-    
+
     return {
       ordenes: ordenesTransformadas,
       total: count || 0
@@ -164,7 +207,7 @@ export class OrdenesTrabajoService {
       .order('created_at', { ascending: false });
 
     if (error) throw error;
-    
+
     return (data || []).map(orden => ({
       ...(orden as any),
       cliente_nombre: (orden as any).clientes?.nombre_completo || 'Sin nombre'
@@ -196,13 +239,21 @@ export class OrdenesTrabajoService {
   }
 
   async completarOrden(ordenId: string, datosCompletos: any): Promise<void> {
-    const { error } = await supabase
-      .rpc('completar_orden_con_pago', {
-        p_orden_id: ordenId,
-        p_datos_completos: datosCompletos
-      });
-    
-    if (error) throw error;
+    // Usar el backend API en lugar de RPC de Supabase
+    const backendUrl = import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:3001';
+
+    const response = await fetch(`${backendUrl}/api/ordenes-trabajo/${ordenId}/completar`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(datosCompletos),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.error || 'Error al completar la orden');
+    }
   }
 }
 

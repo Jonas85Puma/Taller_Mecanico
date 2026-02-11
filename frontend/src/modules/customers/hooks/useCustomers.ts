@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useCallback } from 'react'
 import { CustomerService } from '../services/customerService'
 import type { Customer, CustomerInsert, CustomerUpdate, CustomerFilters } from '../types/customer'
 
@@ -10,7 +10,7 @@ export const useCustomers = () => {
   const [currentPage, setCurrentPage] = useState(1)
   const [totalPages, setTotalPages] = useState(0)
 
-  const fetchCustomers = async (page: number = 1, filters: CustomerFilters = {}) => {
+  const fetchCustomers = useCallback(async (page: number = 1, filters: CustomerFilters = {}) => {
     try {
       setLoading(true)
       setError(null)
@@ -24,9 +24,9 @@ export const useCustomers = () => {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  const createCustomer = async (customerData: CustomerInsert): Promise<Customer | null> => {
+  const createCustomer = useCallback(async (customerData: CustomerInsert): Promise<Customer | null> => {
     try {
       setLoading(true)
       setError(null)
@@ -40,16 +40,16 @@ export const useCustomers = () => {
     } finally {
       setLoading(false)
     }
-  }
+  }, [currentPage, fetchCustomers])
 
-  const updateCustomer = async (id: string, customerData: CustomerUpdate): Promise<Customer | null> => {
+  const updateCustomer = useCallback(async (id: string, customerData: CustomerUpdate): Promise<Customer | null> => {
     try {
       setLoading(true)
       setError(null)
       const updatedCustomer = await CustomerService.updateCustomer(id, customerData)
       // Update the local state
-      setCustomers(prev => 
-        prev.map(customer => 
+      setCustomers(prev =>
+        prev.map(customer =>
           customer.id === id ? updatedCustomer : customer
         )
       )
@@ -60,9 +60,9 @@ export const useCustomers = () => {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  const deleteCustomer = async (id: string): Promise<boolean> => {
+  const deleteCustomer = useCallback(async (id: string): Promise<boolean> => {
     try {
       setLoading(true)
       setError(null)
@@ -82,18 +82,18 @@ export const useCustomers = () => {
     } finally {
       setLoading(false)
     }
-  }
+  }, [customers.length, currentPage, fetchCustomers])
 
-  const checkDniExists = async (dni: string, excludeId?: string): Promise<boolean> => {
+  const checkDniExists = useCallback(async (dni: string, excludeId?: string): Promise<boolean> => {
     try {
       return await CustomerService.checkDniExists(dni, excludeId)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error checking DNI')
       return false
     }
-  }
+  }, [])
 
-  const searchCustomerByDni = async (dni: string): Promise<Customer | null> => {
+  const searchCustomerByDni = useCallback(async (dni: string): Promise<Customer | null> => {
     try {
       setLoading(true)
       setError(null)
@@ -105,8 +105,7 @@ export const useCustomers = () => {
     } finally {
       setLoading(false)
     }
-  }
-
+  }, [])
   return {
     customers,
     loading,
@@ -131,7 +130,7 @@ export const useCustomer = (id: string) => {
 
   const fetchCustomer = async () => {
     if (!id) return
-    
+
     try {
       setLoading(true)
       setError(null)

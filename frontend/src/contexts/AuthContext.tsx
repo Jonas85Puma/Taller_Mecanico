@@ -8,9 +8,40 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
+
   const [user, setUser] = useState<User | null>(null)
   const [session, setSession] = useState<Session | null>(null)
+  const [perfil, setPerfil] = useState<any | null>(null)
   const [loading, setLoading] = useState(true)
+
+  /* 
+   * LOGIC OPTIMIZATION:
+   * We use a ref to track the last fetched ID to prevent 
+   * duplicate fetches from multiple effect firings.
+   */
+  const lastFetchedId = React.useRef<string | null>(null)
+
+  const fetchProfile = async (userId: string) => {
+    // If we already fetched this ID successfully, skip.
+    if (lastFetchedId.current === userId && perfil) {
+      return
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('perfiles')
+        .select('*')
+        .eq('id', userId)
+        .single()
+
+      if (!error && data) {
+        setPerfil(data)
+        lastFetchedId.current = userId
+      }
+    } catch (err) {
+      // Silent error in prod
+    }
+  }
 
   const signIn = async (email: string, password: string) => {
     try {
@@ -23,12 +54,13 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         return { error: error.message }
       }
 
-      console.log('✅ Usuario autenticado exitosamente')
       setUser(data.user)
       setSession(data.session)
+      if (data.user) {
+        fetchProfile(data.user.id).catch(() => { })
+      }
       return {}
     } catch (err) {
-      console.error('Error en signIn:', err)
       return { error: 'Error inesperado al iniciar sesión' }
     }
   }
@@ -47,68 +79,53 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         return { error: error.message }
       }
 
-      // Si el registro es exitoso, el usuario se autentica automáticamente
       if (data.user && data.session) {
-        console.log('✅ Usuario registrado exitosamente')
         setUser(data.user)
         setSession(data.session)
+        fetchProfile(data.user.id).catch(() => { })
       }
 
       return {}
     } catch (err) {
-      console.error('Error en signUp:', err)
       return { error: 'Error inesperado al registrar usuario' }
     }
   }
 
   const signOut = async () => {
     try {
-      console.log('🔄 Cerrando sesión...')
-      const { error } = await supabase.auth.signOut()
-      
-      if (error) {
-        console.error('Error al cerrar sesión:', error.message)
-        // No lanzar error, continuar con limpieza local
-      }
-      
-      // Limpiar estado local
+      await supabase.auth.signOut()
+      // Reset local state
       setUser(null)
       setSession(null)
-      
-      console.log('✅ Sesión cerrada exitosamente')
+      setPerfil(null)
+      lastFetchedId.current = null
     } catch (err) {
-      console.error('Error inesperado al cerrar sesión:', err)
-      // Limpiar estado local incluso si hay error
       setUser(null)
       setSession(null)
+      setPerfil(null)
+      lastFetchedId.current = null
     }
   }
 
   useEffect(() => {
     const initializeAuth = async () => {
       try {
-        console.log('🔄 Inicializando autenticación...')
-        
-        // Obtener sesión actual de Supabase
         const { data: { session }, error } = await supabase.auth.getSession()
-        
-        if (error) {
-          console.error('❌ Error al obtener sesión:', error)
+
+        if (error || !session) {
           setUser(null)
           setSession(null)
-        } else if (session?.user) {
-          console.log('✅ Sesión activa encontrada')
+          setPerfil(null)
+          lastFetchedId.current = null
+        } else if (session.user) {
           setUser(session.user)
           setSession(session)
-        } else {
-          console.log('❌ No hay sesión activa')
-          setUser(null)
-          setSession(null)
+          fetchProfile(session.user.id).catch(() => { })
         }
       } catch (error) {
-        console.error('❌ Error en inicialización de autenticación:', error)
         setUser(null)
         setSession(null)
+        setPerfil(null)
       } finally {
         setLoading(false)
       }
@@ -116,23 +133,22 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
     initializeAuth()
 
-    // Configurar listeners para cambios en el estado de autenticación
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
-        console.log('🔄 Cambio en estado de autenticación:', event)
-        
         if (event === 'SIGNED_OUT') {
-          console.log('👋 Usuario cerró sesión')
           setUser(null)
           setSession(null)
+          setPerfil(null)
+          lastFetchedId.current = null
         } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
           if (session?.user) {
-            console.log('🔑 Usuario inició sesión')
             setUser(session.user)
             setSession(session)
+            // Fetch if not already fetched
+            if (lastFetchedId.current !== session.user.id) {
+              fetchProfile(session.user.id).catch(() => { })
+            }
           }
-        } else if (event === 'INITIAL_SESSION') {
-          console.log('🔄 Sesión inicial detectada')
         }
       }
     )
@@ -145,6 +161,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const value = {
     user,
     session,
+    perfil,
     loading,
     signIn,
     signUp,

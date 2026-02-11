@@ -24,28 +24,60 @@
     --input: 214.3 31.8% 91.4%;
     --ring: 221.2 83.2% 53.3%;
     --radius: 0.75rem;
+
+    /* Sidebar variables for light mode */
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 222.2 84% 4.9%;
+    --sidebar-primary: 221.2 83.2% 53.3%;
+    --sidebar-primary-foreground: 210 40% 98%;
+    --sidebar-accent: 210 40% 96.1%;
+    --sidebar-accent-foreground: 222.2 47.4% 11.2%;
+    --sidebar-border: 214.3 31.8% 91.4%;
+    --sidebar-ring: 221.2 83.2% 53.3%;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
+    /* AMOLED Pure Black Theme - No blue tint */
+    --background: 0 0% 0%;
+    /* Pure black #000000 */
+    --foreground: 0 0% 95%;
+    /* Almost white */
+    --card: 0 0% 5%;
+    /* Very dark gray #0d0d0d */
+    --card-foreground: 0 0% 95%;
+    --popover: 0 0% 5%;
+    /* Same as card */
+    --popover-foreground: 0 0% 95%;
+    --primary: 263 70% 58%;
+    /* Violet accent */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 8%;
+    /* Dark gray */
+    --secondary-foreground: 0 0% 95%;
+    --muted: 0 0% 10%;
+    /* Muted gray */
+    --muted-foreground: 0 0% 55%;
+    /* Medium gray */
+    --accent: 0 0% 10%;
+    --accent-foreground: 0 0% 95%;
+    --destructive: 0 62.8% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 12%;
+    /* Very subtle dark border */
+    --input: 0 0% 10%;
+    --ring: 263 70% 58%;
+    /* Violet ring */
+
+    /* Sidebar variables for pure black */
+    --sidebar-background: 0 0% 2%;
+    /* Almost pure black #050505 */
+    --sidebar-foreground: 0 0% 95%;
+    --sidebar-primary: 263 70% 58%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 0 0% 10%;
+    --sidebar-accent-foreground: 0 0% 95%;
+    --sidebar-border: 0 0% 10%;
+    --sidebar-ring: 263 70% 58%;
   }
 }
 
@@ -54,156 +86,167 @@
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
   }
-  
+
   /* Mejoras para el modo oscuro */
   .dark {
     color-scheme: dark;
   }
-  
+
   .light {
     color-scheme: light;
   }
 }
 
 @layer components {
+
   /* Estilos para iconos del dashboard */
   .dashboard-icon {
     @apply text-current opacity-80 transition-all duration-200;
   }
-  
+
   .dashboard-icon:hover {
     @apply opacity-100;
   }
-  
+
   /* Mejoras específicas para modo oscuro */
   .dark .dashboard-card {
     @apply bg-gradient-to-br from-card to-card/80 border-border/50 shadow-lg;
   }
-  
+
   .dark .dashboard-card:hover {
     @apply border-primary/20 shadow-xl shadow-primary/5;
   }
-  
+
   .dark .dashboard-stat-icon {
     @apply text-primary/80;
   }
-  
+
   .dark .dashboard-progress {
     @apply bg-secondary/50;
   }
-  
+
   .dark .dashboard-sidebar {
     @apply bg-gradient-to-b from-background to-background/95 border-border/50;
   }
-  
+
   .dark .dashboard-header {
     @apply bg-background/80 backdrop-blur-xl border-border/50;
   }
-  
+
   /* Estilos mejorados para tablas en modo oscuro */
   .dark table {
     @apply bg-card border-border;
   }
-  
+
   .dark th {
     @apply bg-secondary/50 text-foreground font-semibold border-border;
   }
-  
+
   .dark td {
     @apply border-border/50 text-foreground;
   }
-  
+
   .dark tr:nth-child(even) {
     @apply bg-muted/30;
   }
-  
+
   .dark tr:hover {
     @apply bg-muted/50 transition-colors;
   }
-  
+
   /* Formularios mejorados para modo oscuro */
-  .dark input, .dark textarea, .dark select {
+  .dark input,
+  .dark textarea,
+  .dark select {
     @apply bg-input border-border text-foreground placeholder:text-muted-foreground;
   }
-  
-  .dark input:focus, .dark textarea:focus, .dark select:focus {
+
+  .dark input:focus,
+  .dark textarea:focus,
+  .dark select:focus {
     @apply ring-primary/50 border-primary/50;
   }
-  
+
   /* Botones mejorados para modo oscuro */
   .dark button:hover {
     @apply bg-secondary/80 transition-colors;
   }
-  
+
   /* Modales mejorados para modo oscuro */
-  .dark .modal, .dark [role="dialog"] {
+  .dark .modal,
+  .dark [role="dialog"] {
     @apply bg-card border-border shadow-2xl;
   }
-  
+
   /* Links mejorados para modo oscuro */
   .dark a:hover {
     @apply text-primary transition-colors;
   }
-  
+
   /* Cards mejorados para modo oscuro */
   .dark .card {
     @apply bg-card border-border/50 shadow-lg;
   }
-  
+
   .dark .card:hover {
     @apply border-border shadow-xl transition-all;
   }
-  
+
   /* Tipografía mejorada para modo oscuro */
-  .dark h1, .dark h2, .dark h3, .dark h4, .dark h5, .dark h6 {
+  .dark h1,
+  .dark h2,
+  .dark h3,
+  .dark h4,
+  .dark h5,
+  .dark h6 {
     @apply text-foreground font-semibold;
   }
-  
+
   .dark p {
     @apply text-foreground/90;
   }
-  
+
   .dark label {
     @apply text-foreground font-medium;
   }
-  
+
   .dark .text-muted {
     @apply text-muted-foreground;
   }
-  
+
   .dark .text-secondary {
     @apply text-muted-foreground/80;
   }
-  
+
   /* Estados de éxito, error, advertencia e info mejorados */
   .dark .text-success {
     @apply text-green-400;
   }
-  
+
   .dark .text-error {
     @apply text-red-400;
   }
-  
+
   .dark .text-warning {
     @apply text-yellow-400;
   }
-  
+
   .dark .text-info {
     @apply text-blue-400;
   }
-  
+
   .dark .bg-success {
     @apply bg-green-900/20 border-green-700/50;
   }
-  
+
   .dark .bg-error {
     @apply bg-red-900/20 border-red-700/50;
   }
-  
+
   .dark .bg-warning {
     @apply bg-yellow-900/20 border-yellow-700/50;
   }
-  
+
   .dark .bg-info {
     @apply bg-blue-900/20 border-blue-700/50;
   }

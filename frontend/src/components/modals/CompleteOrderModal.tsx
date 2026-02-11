@@ -21,11 +21,19 @@ import {
   Plus,
   Trash2,
   Package,
+  Check,
+  ChevronsUpDown,
   Edit3,
   Lock
 } from 'lucide-react'
+import { Popover, PopoverTrigger, PopoverContent } from '../ui/popover';
+import { Command, CommandInput, CommandEmpty, CommandGroup, CommandItem, CommandList } from '../ui/command';
+import { cn } from '../../lib/utils';
 import { type OrdenTrabajoConCliente, ordenesTrabajoService } from '../../services/ordenesTrabajoService';
-import { validateEmail, validateNumber, validatePlate, validateYear, validateRequiredText, getValidationMessage } from '../../utils/validations';
+import { RepuestosService } from '../../services/repuestosService';
+import { ServiciosService } from '../../services/serviciosService';
+import type { Repuesto, Servicio } from '../../types/database';
+import { validateEmail, validateNumber, validatePlate, validateYear, validateRequiredText, getValidationMessage, sanitizeInput, validateNoXSS } from '../../utils/validations';
 import { toast } from 'sonner'
 
 import { PaymentModal } from './PaymentModal'
@@ -60,7 +68,7 @@ interface CompleteOrderData {
   telefono: string
   direccion: string
   email: string
-  
+
   // Datos del vehículo
   placa: string
   marca: string
@@ -68,18 +76,19 @@ interface CompleteOrderData {
   anio: string  // Cambiado de 'año' a 'anio' para coincidir con la función SQL
   color: string
   vin: string
-  
+  kilometraje: string
+
   // Diagnóstico y servicios
   diagnostico: string
   servicios_realizados: string
-  
+
   // Fechas
   fecha_estimada_finalizacion: string
-  
+
   // Items de trabajo
   repuestos: RepuestoItem[]
   servicios: ServicioItem[]
-  
+
   // Costos
   costo_mano_obra: number
   descuento: number
@@ -93,7 +102,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
   onSuccess
 }) => {
   const { user } = useAuth()
-  
+
   const [formData, setFormData] = useState<CompleteOrderData>({
     nombre_completo: '',
     numero_documento: '',
@@ -103,9 +112,10 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
     placa: '',
     marca: '',
     modelo: '',
-    anio: '',  // Cambiado de 'año' a 'anio'
+    anio: '',
     color: '',
     vin: '',
+    kilometraje: '',
     diagnostico: '',
     servicios_realizados: '',
     fecha_estimada_finalizacion: '',
@@ -115,61 +125,89 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
     descuento: 0,
     costo_total: 0
   })
-  
+
+  // Catalogos
+  const [availableRepuestos, setAvailableRepuestos] = useState<Repuesto[]>([])
+  const [availableServicios, setAvailableServicios] = useState<Servicio[]>([])
+  // Estado para los comboboxes de cada fila es complejo, mejor usar un componente o un estado temporal si fuera uno solo.
+  // Al ser filas dinámicas, usaremos un Popover controlado por ID de fila o un componente wrapper.
+  // Simplificación: Un estado para abrir/cerrar "nuevo repuesto" no aplica aqui porque son filas editables.
+  // Reemplazaremos el INPUT de "Nombre" por un Combobox. Necesitamos gestionar el estado 'open' de cada combobox.
+  const [openComboboxRepuesto, setOpenComboboxRepuesto] = useState<string | null>(null) // ID del row abierto
+  const [openComboboxServicio, setOpenComboboxServicio] = useState<string | null>(null) // ID del row abierto
+
   // Estado para rastrear los datos originales y detectar cambios
   const [originalData, setOriginalData] = useState<CompleteOrderData | null>(null)
-  
+
   // Estados para controlar la edición
   const [editarCliente, setEditarCliente] = useState(false)
   const [editarVehiculo, setEditarVehiculo] = useState(false)
-  
+
   const [loading, setLoading] = useState(false)
-  const [errors, setErrors] = useState<{[key: string]: string}>({})
+  const [errors, setErrors] = useState<{ [key: string]: string }>({})
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const [orderDataForPayment, setOrderDataForPayment] = useState<CompleteOrderData | null>(null)
-  
+
   // Cargar datos existentes cuando se abre el modal
   useEffect(() => {
-    if (open && orden) {
-      const cliente = orden.clientes
-      const vehiculo = orden.vehiculos
-      
-      // Lógica para datos del vehículo: verificar si la placa ya existe con datos completos
-      const vehiculoExiste = vehiculo && vehiculo.marca && vehiculo.modelo && vehiculo.anio
-      
-      const initialData = {
-        // Datos del cliente
-        nombre_completo: cliente?.nombre_completo || '',
-        numero_documento: cliente?.numero_documento || '',
-        
-        // Datos editables del cliente
-        telefono: cliente?.telefono || '',
-        direccion: cliente?.direccion || '',
-        email: cliente?.email || '',
-        
-        // Datos del vehículo
-        placa: vehiculo?.placa || '',
-        marca: vehiculoExiste ? (vehiculo?.marca || '') : '',
-        modelo: vehiculoExiste ? (vehiculo?.modelo || '') : '',
-        anio: vehiculoExiste ? (vehiculo?.anio?.toString() || '') : '',
-        color: vehiculoExiste ? (vehiculo?.color || '') : '',
-        vin: vehiculoExiste ? (vehiculo?.vin || '') : '',
-        
-        // Datos de la orden
-        diagnostico: orden.diagnostico_tecnico || '',
-        servicios_realizados: '',
-        fecha_estimada_finalizacion: orden.fecha_prometida ? new Date(orden.fecha_prometida).toISOString().split('T')[0] : '',
-        repuestos: [],
-        servicios: [],
-        costo_mano_obra: 0,
-        descuento: 0,
-        costo_total: 0
+    if (open) {
+      // Cargar catálogos
+      const loadCatalogs = async () => {
+        try {
+          const [repuestos, servicios] = await Promise.all([
+            RepuestosService.getAll(),
+            ServiciosService.getAll()
+          ])
+          setAvailableRepuestos(repuestos || [])
+          setAvailableServicios(servicios || [])
+        } catch (e) {
+          console.error("Error cargando catálogos", e)
+        }
       }
-      
-      setFormData(initialData)
-      setOriginalData(initialData) // Guardar datos originales para comparación
-      // Reset any previous errors
-      setErrors({})
+      loadCatalogs()
+
+      if (orden) {
+        const cliente = orden.clientes
+        const vehiculo = orden.vehiculos
+
+        // Lógica para datos del vehículo: verificar si la placa ya existe con datos completos
+        const vehiculoExiste = vehiculo && vehiculo.marca && vehiculo.modelo && vehiculo.anio
+
+        const initialData = {
+          // Datos del cliente
+          nombre_completo: cliente?.nombre_completo || '',
+          numero_documento: cliente?.numero_documento || '',
+
+          // Datos editables del cliente
+          telefono: cliente?.telefono || '',
+          direccion: cliente?.direccion || '',
+          email: cliente?.email || '',
+
+          // Datos del vehículo
+          placa: vehiculo?.placa || '',
+          marca: vehiculoExiste ? (vehiculo?.marca || '') : '',
+          modelo: vehiculoExiste ? (vehiculo?.modelo || '') : '',
+          anio: vehiculoExiste ? (vehiculo?.anio?.toString() || '') : '',
+          color: vehiculoExiste ? (vehiculo?.color || '') : '',
+          vin: vehiculoExiste ? (vehiculo?.vin || '') : '',
+          kilometraje: orden.kilometraje_ingreso?.toString() || vehiculo?.kilometraje_actual?.toString() || '',
+
+          // Datos de la orden
+          diagnostico: orden.diagnostico_tecnico || '',
+          servicios_realizados: '',
+          fecha_estimada_finalizacion: orden.fecha_prometida ? new Date(orden.fecha_prometida).toISOString().split('T')[0] : '',
+          repuestos: [],
+          servicios: [],
+          costo_mano_obra: 0,
+          descuento: 0,
+          costo_total: 0
+        }
+
+        setFormData(initialData)
+        setOriginalData(initialData) // Guardar datos originales para comparación
+        // Reset any previous errors
+        setErrors({})
+      }
     }
   }, [open, orden])
 
@@ -178,10 +216,10 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
       ...prev,
       [field]: value
     }))
-    
+
     // Validar en tiempo real
     const newErrors = { ...errors }
-    
+
     switch (field) {
       case 'email':
         if (!validateEmail(value as string)) {
@@ -223,7 +261,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
       default:
         delete newErrors[field]
     }
-    
+
     setErrors(newErrors)
   }
 
@@ -246,44 +284,45 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
   }, [calcularCostoTotal, formData.costo_total])
 
   const validateForm = () => {
-    const newErrors: {[key: string]: string} = {}
-    
-    // Validar campos requeridos
-    if (!validateRequiredText(formData.diagnostico, 10)) {
-      newErrors.diagnostico = getValidationMessage('diagnóstico', 'required')
+    const newErrors: { [key: string]: string } = {}
+
+    // Validar que al menos uno de los campos de diagnóstico esté completo
+    // Para servicios simples como cambio de aceite, solo necesitamos una descripción breve
+    const tieneDiagnostico = formData.diagnostico && formData.diagnostico.trim().length >= 3
+    const tieneServicios = formData.servicios_realizados && formData.servicios_realizados.trim().length >= 3
+
+    if (!tieneDiagnostico && !tieneServicios) {
+      newErrors.diagnostico = 'Ingrese al menos el diagnóstico o los servicios realizados (mínimo 3 caracteres)'
     }
-    if (!validateRequiredText(formData.servicios_realizados, 10)) {
-      newErrors.servicios_realizados = getValidationMessage('servicios realizados', 'required')
-    }
-    
+
     // Validar correo solo si está presente
     if (formData.email && !validateEmail(formData.email)) {
       newErrors.email = getValidationMessage('email', 'correo')
     }
-    
+
     // Validar placa solo si está presente
     if (formData.placa && !validatePlate(formData.placa)) {
       newErrors.placa = getValidationMessage('placa', 'plate')
     }
-    
+
     // Validar año solo si está presente
     if (formData.anio && !validateYear(formData.anio)) {
       newErrors.anio = getValidationMessage('anio', 'year')
     }
-    
-    // Validar números
-    if (formData.costo_total <= 0) {
-      newErrors.costo_total = 'El costo total debe ser mayor a 0'
+
+    // Validar costo total (permitir 0 para garantías/servicios gratuitos)
+    if (formData.costo_total < 0) {
+      newErrors.costo_total = 'El costo total no puede ser negativo'
     }
-    
+
     if (formData.descuento < 0) {
       newErrors.descuento = 'El descuento no puede ser negativo'
     }
-    
-    if (formData.descuento > formData.costo_total) {
+
+    if (formData.descuento > formData.costo_total && formData.costo_total > 0) {
       newErrors.descuento = 'El descuento no puede ser mayor al costo total'
     }
-    
+
     setErrors(newErrors)
     return Object.keys(newErrors).length === 0
   }
@@ -309,7 +348,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
       repuestos: prev.repuestos.map(item => {
         if (item.id === id) {
           let processedValue = value
-          
+
           // Para campos numéricos, manejar valores vacíos correctamente
           if (field === 'cantidad') {
             processedValue = value === '' ? 0 : (parseInt(value as string) || 0)
@@ -318,7 +357,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
           } else if (field === 'precio_unitario') {
             processedValue = value === '' ? 0 : (parseFloat(value as string) || 0)
           }
-          
+
           const updated = { ...item, [field]: processedValue }
           if (field === 'cantidad' || field === 'precio_unitario') {
             // Solo calcular precio total si la cantidad es mayor a 0
@@ -370,52 +409,73 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
   }
 
   const handleSave = async () => {
-    if (!orden || !validateForm()) return
+    if (!orden) return
+
+    // Re-validar todo antes de guardar
+    if (!validateForm()) return
+
+    // Validar XSS en campos de texto libre
+    if (!validateNoXSS(formData.diagnostico) || !validateNoXSS(formData.servicios_realizados)) {
+      toast.error('El diagnóstico o servicios contienen caracteres no permitidos')
+      return
+    }
+
+    // Sanitizar datos
+    const sanitizedDiagnostico = sanitizeInput(formData.diagnostico)
+    const sanitizedServicios = sanitizeInput(formData.servicios_realizados)
 
     // Detectar qué campos han cambiado comparando con los datos originales
     const camposModificados: Partial<CompleteOrderData> = {}
-    
+
     if (originalData) {
       // Comparar campos del cliente
-      if (formData.telefono !== originalData.telefono) camposModificados.telefono = formData.telefono
-      if (formData.email !== originalData.email) camposModificados.email = formData.email
-      if (formData.direccion !== originalData.direccion) camposModificados.direccion = formData.direccion
-      
+      if (formData.telefono !== originalData.telefono) camposModificados.telefono = sanitizeInput(formData.telefono)
+      if (formData.email !== originalData.email) camposModificados.email = formData.email // Email ya validado en validateForm
+      if (formData.direccion !== originalData.direccion) camposModificados.direccion = sanitizeInput(formData.direccion)
+
       // Comparar campos del vehículo
-      if (formData.placa !== originalData.placa) camposModificados.placa = formData.placa
-      if (formData.marca !== originalData.marca) camposModificados.marca = formData.marca
-      if (formData.modelo !== originalData.modelo) camposModificados.modelo = formData.modelo
-      if (formData.anio !== originalData.anio) camposModificados.anio = formData.anio
-      if (formData.color !== originalData.color) camposModificados.color = formData.color
-      if (formData.vin !== originalData.vin) camposModificados.vin = formData.vin
+      if (formData.placa !== originalData.placa) {
+        const sanitizedPlaca = sanitizeInput(formData.placa).toUpperCase()
+        if (!validatePlate(sanitizedPlaca)) {
+          toast.error('La placa no tiene un formato válido')
+          return
+        }
+        camposModificados.placa = sanitizedPlaca
+      }
+      if (formData.marca !== originalData.marca) camposModificados.marca = sanitizeInput(formData.marca)
+      if (formData.modelo !== originalData.modelo) camposModificados.modelo = sanitizeInput(formData.modelo)
+      if (formData.anio !== originalData.anio) camposModificados.anio = formData.anio // Año ya validado
+      if (formData.color !== originalData.color) camposModificados.color = sanitizeInput(formData.color)
+      if (formData.vin !== originalData.vin) camposModificados.vin = sanitizeInput(formData.vin).toUpperCase()
     }
-    
+
     // Preparar los datos completos para el pago
     const datosFinales: CompleteOrderData = {
       // Campos requeridos del cliente
       nombre_completo: formData.nombre_completo,
       numero_documento: formData.numero_documento,
-      telefono: formData.telefono,
-      direccion: formData.direccion,
+      telefono: sanitizeInput(formData.telefono),
+      direccion: sanitizeInput(formData.direccion),
       email: formData.email,
       // Campos requeridos del vehículo
-      placa: formData.placa,
-      marca: formData.marca,
-      modelo: formData.modelo,
+      placa: sanitizeInput(formData.placa).toUpperCase(),
+      marca: sanitizeInput(formData.marca),
+      modelo: sanitizeInput(formData.modelo),
       anio: formData.anio,
-      color: formData.color,
-      vin: formData.vin,
+      color: sanitizeInput(formData.color),
+      vin: sanitizeInput(formData.vin).toUpperCase(),
+      kilometraje: formData.kilometraje, // validateForm should handle this if required? added check below
       // Campos de la orden
-      diagnostico: formData.diagnostico,
-      servicios_realizados: formData.servicios_realizados,
+      diagnostico: sanitizedDiagnostico,
+      servicios_realizados: sanitizedServicios,
       fecha_estimada_finalizacion: formData.fecha_estimada_finalizacion,
       repuestos: formData.repuestos,
-      servicios: formData.servicios,
+      servicios: formData.servicios.map(s => ({ ...s, descripcion: sanitizeInput(s.descripcion) })),
       costo_mano_obra: formData.costo_mano_obra,
       descuento: formData.descuento,
       costo_total: formData.costo_total
     }
-    
+
     // Guardar los datos para el modal de pago y abrirlo
     setOrderDataForPayment(datosFinales)
     setShowPaymentModal(true)
@@ -432,16 +492,16 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
         metodo_pago: paymentMethod,
         fecha_pago: new Date().toISOString(),
         estado: 'entregado',
-        mecanico_id: user?.id || null // Cambiado de mecanico_asignado a mecanico_id
+        mecanico_id: user?.id || null
       }
-      
+
       console.log('🔄 CompleteOrderModal - Enviando datos completos al backend:', datosCompletos)
       console.log('🔄 CompleteOrderModal - ID de la orden:', orden.id)
       console.log('🔄 CompleteOrderModal - Usuario logueado (mecánico):', user?.id)
-      
+
       // Completar la orden con el método de pago
       await ordenesTrabajoService.completarOrden(orden.id, datosCompletos)
-      
+
       console.log('✅ CompleteOrderModal - Orden completada exitosamente')
       toast.success('Orden completada exitosamente')
       setShowPaymentModal(false)
@@ -475,7 +535,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
 
         <div className="space-y-6">
 
-          
+
           {/* Datos del Cliente */}
           <Card>
             <CardHeader>
@@ -529,10 +589,10 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                   </div>
                 </div>
               </div>
-              
+
               {/* Campos editables del cliente */}
               <div className="space-y-4">
-                <h4 className="font-medium text-gray-900">Datos Editables</h4>
+                <h4 className="font-medium text-gray-900 dark:text-gray-100">Datos Editables</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <Label htmlFor="telefono">Teléfono</Label>
@@ -542,10 +602,10 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                       onChange={(e) => handleInputChange('telefono', e.target.value)}
                       placeholder="Número de teléfono"
                       disabled={!editarCliente}
-                      className={`${!editarCliente ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                      className={`${!editarCliente ? 'bg-gray-100 dark:bg-neutral-800 cursor-not-allowed' : ''}`}
                     />
                   </div>
-                  
+
                   <div>
                     <Label htmlFor="email">Correo</Label>
                     <Input
@@ -555,14 +615,14 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                       onChange={(e) => handleInputChange('email', e.target.value)}
                       placeholder="correo@ejemplo.com"
                       disabled={!editarCliente}
-                      className={`${errors.email ? 'border-red-500' : ''} ${!editarCliente ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                      className={`${errors.email ? 'border-red-500' : ''} ${!editarCliente ? 'bg-gray-100 dark:bg-neutral-800 cursor-not-allowed' : ''}`}
                     />
                     {errors.email && (
                       <p className="text-sm text-red-500 mt-1">{errors.email}</p>
                     )}
                   </div>
                 </div>
-                
+
                 <div>
                   <Label htmlFor="direccion">Dirección</Label>
                   <Input
@@ -571,7 +631,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                     onChange={(e) => handleInputChange('direccion', e.target.value)}
                     placeholder="Dirección completa"
                     disabled={!editarCliente}
-                    className={`${!editarCliente ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                    className={`${!editarCliente ? 'bg-gray-100 dark:bg-neutral-800 cursor-not-allowed' : ''}`}
                   />
                 </div>
               </div>
@@ -686,6 +746,19 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                     className={`${!editarVehiculo ? 'bg-gray-100 cursor-not-allowed' : ''}`}
                   />
                 </div>
+                <div>
+                  <Label htmlFor="kilometraje">Kilometraje</Label>
+                  <Input
+                    id="kilometraje"
+                    type="number"
+                    value={formData.kilometraje}
+                    onChange={(e) => handleInputChange('kilometraje', e.target.value)}
+                    placeholder="Ej: 50000"
+                    disabled={!editarVehiculo}
+                    min="0"
+                    className={`${!editarVehiculo ? 'bg-gray-100 cursor-not-allowed' : ''}`}
+                  />
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -775,7 +848,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                     Agregar Repuesto
                   </Button>
                 </div>
-                
+
                 {formData.repuestos.length === 0 ? (
                   <p className="text-gray-500 text-sm italic">No hay repuestos agregados</p>
                 ) : (
@@ -784,11 +857,54 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                       <div key={repuesto.id} className="grid grid-cols-1 md:grid-cols-5 gap-3 p-3 border rounded-lg">
                         <div className="md:col-span-2">
                           <Label>Nombre del Repuesto</Label>
-                          <Input
-                            value={repuesto.nombre}
-                            onChange={(e) => updateRepuesto(repuesto.id, 'nombre', e.target.value)}
-                            placeholder="Ej: Filtro de aceite"
-                          />
+                          <Popover
+                            open={openComboboxRepuesto === repuesto.id}
+                            onOpenChange={(isOpen) => setOpenComboboxRepuesto(isOpen ? repuesto.id : null)}
+                          >
+                            <PopoverTrigger asChild>
+                              <Button
+                                variant="outline"
+                                role="combobox"
+                                className="w-full justify-between font-normal bg-white text-left h-10 px-3"
+                              >
+                                {repuesto.nombre || "Seleccionar repuesto..."}
+                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                              </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[300px] p-0 z-[70]" align="start">
+                              <Command>
+                                <CommandInput placeholder="Buscar repuesto..." />
+                                <CommandList>
+                                  <CommandEmpty>No encontrado.</CommandEmpty>
+                                  <CommandGroup>
+                                    {availableRepuestos.map((r) => (
+                                      <CommandItem
+                                        key={r.id}
+                                        value={r.nombre}
+                                        onSelect={() => {
+                                          updateRepuesto(repuesto.id, 'nombre', r.nombre)
+                                          updateRepuesto(repuesto.id, 'repuesto_id', r.id)
+                                          updateRepuesto(repuesto.id, 'precio_unitario', r.precio_venta || 0)
+                                          setOpenComboboxRepuesto(null)
+                                        }}
+                                      >
+                                        <Check
+                                          className={cn(
+                                            "mr-2 h-4 w-4",
+                                            repuesto.repuesto_id === r.id ? "opacity-100" : "opacity-0"
+                                          )}
+                                        />
+                                        <div className="flex flex-col">
+                                          <span>{r.nombre}</span>
+                                          <span className="text-xs text-gray-500">Stock: {r.stock_actual} | S/ {r.precio_venta}</span>
+                                        </div>
+                                      </CommandItem>
+                                    ))}
+                                  </CommandGroup>
+                                </CommandList>
+                              </Command>
+                            </PopoverContent>
+                          </Popover>
                         </div>
                         <div>
                           <Label>Cantidad</Label>
@@ -852,7 +968,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                     Agregar Servicio
                   </Button>
                 </div>
-                
+
                 {formData.servicios.length === 0 ? (
                   <p className="text-gray-500 text-sm italic">No hay servicios agregados</p>
                 ) : (
@@ -861,11 +977,52 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                       <div key={servicio.id} className="flex gap-3 p-3 border rounded-lg">
                         <div className="flex-1">
                           <Label>Descripción del Servicio</Label>
-                          <Input
-                            value={servicio.descripcion}
-                            onChange={(e) => updateServicio(servicio.id, 'descripcion', e.target.value)}
-                            placeholder="Ej: Cambio de aceite y filtro"
-                          />
+                          <Popover
+                            open={openComboboxServicio === servicio.id}
+                            onOpenChange={(isOpen) => setOpenComboboxServicio(isOpen ? servicio.id : null)}
+                          >
+                            <PopoverTrigger asChild>
+                              <Button
+                                variant="outline"
+                                role="combobox"
+                                className="w-full justify-between font-normal bg-white text-left h-10 px-3"
+                              >
+                                {servicio.descripcion || "Seleccionar servicio..."}
+                                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                              </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[300px] p-0 z-[70]" align="start">
+                              <Command>
+                                <CommandInput placeholder="Buscar servicio..." />
+                                <CommandList>
+                                  <CommandEmpty>No encontrado.</CommandEmpty>
+                                  <CommandGroup>
+                                    {availableServicios.map((s) => (
+                                      <CommandItem
+                                        key={s.id}
+                                        value={s.nombre}
+                                        onSelect={() => {
+                                          updateServicio(servicio.id, 'descripcion', s.nombre)
+                                          setOpenComboboxServicio(null)
+                                        }}
+                                      >
+                                        <Check
+                                          className={cn(
+                                            "mr-2 h-4 w-4",
+                                            servicio.descripcion === s.nombre ? "opacity-100" : "opacity-0"
+                                          )}
+                                        />
+                                        <div className="flex flex-col">
+                                          <span>{s.nombre}</span>
+                                          <span className="text-xs text-gray-500">S/ {s.precio_estandar} (Ref.)</span>
+                                        </div>
+                                      </CommandItem>
+                                    ))}
+                                  </CommandGroup>
+                                </CommandList>
+                              </Command>
+                            </PopoverContent>
+                          </Popover>
                         </div>
                         <div className="flex items-end">
                           <Button
@@ -904,9 +1061,9 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                   </div>
                   <p className="text-xs text-gray-500 mt-2">Los servicios de mano de obra se incluyen en el costo total final</p>
                 </div>
-                
+
                 <Separator />
-                
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <Label htmlFor="costo_mano_obra">Costo de Mano de Obra</Label>
@@ -942,7 +1099,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                     )}
                   </div>
                 </div>
-                
+
                 <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg">
                   <div className="flex justify-between text-sm mb-2">
                     <span>Subtotal Repuestos:</span>
@@ -962,9 +1119,9 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
                     <span className="text-violet-800">S/ {formData.costo_total.toFixed(2)}</span>
                   </div>
                 </div>
-                
+
                 <Separator className="my-4" />
-                
+
                 <div className="flex justify-between items-center text-lg font-semibold">
                   <span>Total a Pagar:</span>
                   <span className="text-violet-800">S/ {formData.costo_total.toFixed(2)}</span>
@@ -1005,7 +1162,7 @@ export const CompleteOrderModal: React.FC<CompleteOrderModalProps> = ({
           </div>
         </div>
       </DialogContent>
-      
+
       {/* Modal de Pago */}
       {orderDataForPayment && (
         <PaymentModal

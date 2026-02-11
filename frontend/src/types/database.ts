@@ -19,7 +19,7 @@ export type Database = {
           direccion: string | null
           email: string | null
           telefono: string | null
-          notas: string | null
+          metadata: Json
           created_at: string
         }
         Insert: {
@@ -31,7 +31,7 @@ export type Database = {
           direccion?: string | null
           email?: string | null
           telefono?: string | null
-          notas?: string | null
+          metadata?: Json
           created_at?: string
         }
         Update: {
@@ -43,7 +43,7 @@ export type Database = {
           direccion?: string | null
           email?: string | null
           telefono?: string | null
-          notas?: string | null
+          metadata?: Json
           created_at?: string
         }
         Relationships: [
@@ -168,8 +168,10 @@ export type Database = {
           rol: Database["public"]["Enums"]["user_role"]
           nombre_completo: string
           dni: string | null
+          email: string | null // Added manually
           telefono: string | null
           activo: boolean
+          metadata: Json
           created_at: string
           updated_at: string
         }
@@ -181,6 +183,7 @@ export type Database = {
           dni?: string | null
           telefono?: string | null
           activo?: boolean
+          metadata?: Json
           created_at?: string
           updated_at?: string
         }
@@ -192,6 +195,7 @@ export type Database = {
           dni?: string | null
           telefono?: string | null
           activo?: boolean
+          metadata?: Json
           created_at?: string
           updated_at?: string
         }
@@ -268,6 +272,47 @@ export type Database = {
           }
         ]
       }
+      servicios: {
+        Row: {
+          id: string
+          organizacion_id: string
+          nombre: string
+          descripcion: string | null
+          precio_estandar: number
+          tiempo_estimado_minutos: number | null
+          activo: boolean
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          organizacion_id: string
+          nombre: string
+          descripcion?: string | null
+          precio_estandar: number
+          tiempo_estimado_minutos?: number | null
+          activo?: boolean
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          organizacion_id?: string
+          nombre?: string
+          descripcion?: string | null
+          precio_estandar?: number
+          tiempo_estimado_minutos?: number | null
+          activo?: boolean
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "servicios_organizacion_id_fkey"
+            columns: ["organizacion_id"]
+            isOneToOne: false
+            referencedRelation: "organizaciones"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       ordenes_trabajo: {
         Row: {
           id: string
@@ -281,6 +326,7 @@ export type Database = {
           estado: Database["public"]["Enums"]["ot_status"]
           diagnostico_cliente: string | null
           diagnostico_tecnico: string | null
+          recomendaciones: string | null
           kilometraje_ingreso: number
           nivel_combustible: string | null
           total_estimado: number
@@ -300,6 +346,7 @@ export type Database = {
           estado?: Database["public"]["Enums"]["ot_status"]
           diagnostico_cliente?: string | null
           diagnostico_tecnico?: string | null
+          recomendaciones?: string | null
           kilometraje_ingreso: number
           nivel_combustible?: string | null
           total_estimado?: number
@@ -319,6 +366,7 @@ export type Database = {
           estado?: Database["public"]["Enums"]["ot_status"]
           diagnostico_cliente?: string | null
           diagnostico_tecnico?: string | null
+          recomendaciones?: string | null
           kilometraje_ingreso?: number
           nivel_combustible?: string | null
           total_estimado?: number
@@ -485,6 +533,7 @@ export type Database = {
           email: string | null
           logo_url: string | null
           configuracion: Json
+          metadata: Json
           created_at: string
           updated_at: string
         }
@@ -497,6 +546,7 @@ export type Database = {
           email?: string | null
           logo_url?: string | null
           configuracion?: Json
+          metadata?: Json
           created_at?: string
           updated_at?: string
         }
@@ -509,6 +559,7 @@ export type Database = {
           email?: string | null
           logo_url?: string | null
           configuracion?: Json
+          metadata?: Json
           created_at?: string
           updated_at?: string
         }
@@ -548,6 +599,7 @@ export type OrdenTrabajo = Database['public']['Tables']['ordenes_trabajo']['Row'
 export type OrdenDetalle = Database['public']['Tables']['ot_detalles']['Row']
 export type Perfil = Database['public']['Tables']['perfiles']['Row']
 export type Repuesto = Database['public']['Tables']['repuestos']['Row']
+export type Servicio = Database['public']['Tables']['servicios']['Row']
 
 export interface OrdenTrabajoConCliente extends OrdenTrabajo {
   clientes?: Cliente

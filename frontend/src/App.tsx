@@ -3,25 +3,24 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Dashboard } from '@/pages/Dashboard'
 import { OrdenesPage } from '@/pages/OrdenesPage'
 import OrdenesCompletadasPage from '@/pages/OrdenesCompletadasPage'
+import { VehiculosPage } from '@/pages/VehiculosPage'
+import { InventarioPage } from '@/pages/InventarioPage'
+import { ServiciosPage } from '@/pages/ServiciosPage'
 import StaffPage from '@/pages/StaffPage'
 import { CustomersPage } from '@/modules/customers/pages/CustomersPage'
 import { AuthPage } from '@/pages/AuthPage'
+import { FacturacionPage } from '@/pages/FacturacionPage'
+import { ReportesPage } from '@/pages/ReportesPage'
+import { DocumentosPage } from '@/pages/DocumentosPage'
+import { ConfiguracionPage } from '@/pages/ConfiguracionPage'
+import OrganizacionesPage from '@/pages/OrganizacionesPage'
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { useAuth } from '@/hooks/useAuth'
 import { LoadingScreen } from '@/components/LoadingScreen'
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
-import { PlaceholderPage } from '@/pages/PlaceholderPage'
-import { 
-  Car, 
-  Calendar, 
-  Wrench, 
-  Package, 
-  Receipt, 
-  BarChart3, 
-  FileText, 
-  Settings 
-} from 'lucide-react'
+import { Toaster } from '@/components/ui/toaster'
 
 // Create a client for React Query
 const queryClient = new QueryClient({
@@ -45,120 +44,120 @@ const AppRoutes = () => {
     <Router>
       <Routes>
         {/* Ruta de autenticación */}
-        <Route 
-          path="/auth" 
-          element={user ? <Navigate to="/dashboard" replace /> : <AuthPage />} 
+        <Route
+          path="/auth"
+          element={user ? <Navigate to="/dashboard" replace /> : <AuthPage />}
         />
-        
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+
         {/* Rutas protegidas */}
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route 
-          path="/dashboard" 
+        <Route
+          path="/dashboard"
           element={
             <ProtectedRoute>
               <Dashboard />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/clientes" 
+        <Route
+          path="/clientes"
           element={
             <ProtectedRoute>
               <CustomersPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/ordenes" 
+        <Route
+          path="/ordenes"
           element={
             <ProtectedRoute>
               <OrdenesPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/ordenes-completadas" 
+        <Route
+          path="/ordenes-completadas"
           element={
             <ProtectedRoute>
               <OrdenesCompletadasPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/personal" 
+        <Route
+          path="/personal"
           element={
             <ProtectedRoute>
               <StaffPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        
-        {/* Placeholder routes for future modules */}
-        <Route 
-          path="/vehiculos" 
+        <Route
+          path="/vehiculos"
           element={
             <ProtectedRoute>
-              <PlaceholderPage title="Vehículos" description="Gestión del parque automotor" icon={Car} />
+              <VehiculosPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/citas" 
+        <Route
+          path="/servicios"
           element={
             <ProtectedRoute>
-              <PlaceholderPage title="Citas" description="Agenda y programación de servicios" icon={Calendar} />
+              <ServiciosPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/servicios" 
+        <Route
+          path="/inventario"
           element={
             <ProtectedRoute>
-              <PlaceholderPage title="Servicios" description="Catálogo de servicios y mantenimientos" icon={Wrench} />
+              <InventarioPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/inventario" 
+        <Route
+          path="/facturacion"
           element={
             <ProtectedRoute>
-              <PlaceholderPage title="Inventario" description="Control de repuestos y suministros" icon={Package} />
+              <FacturacionPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/facturacion" 
+        <Route
+          path="/reportes"
           element={
             <ProtectedRoute>
-              <PlaceholderPage title="Facturación" description="Gestión de pagos y comprobantes" icon={Receipt} />
+              <ReportesPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/reportes" 
+        <Route
+          path="/documentos"
           element={
             <ProtectedRoute>
-              <PlaceholderPage title="Reportes" description="Análisis y estadísticas de rendimiento" icon={BarChart3} />
+              <DocumentosPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/documentos" 
+        <Route
+          path="/configuracion"
           element={
             <ProtectedRoute>
-              <PlaceholderPage title="Documentos" description="Archivos y manuales del taller" icon={FileText} />
+              <ConfiguracionPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        <Route 
-          path="/configuracion" 
+
+        <Route
+          path="/organizaciones"
           element={
-            <ProtectedRoute>
-              <PlaceholderPage title="Configuración" description="Ajustes del sistema y perfil" icon={Settings} />
+            <ProtectedRoute allowedRoles={['super_admin']}>
+              <OrganizacionesPage />
             </ProtectedRoute>
-          } 
+          }
         />
-        
+
         {/* Catch all route */}
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
@@ -172,6 +171,7 @@ export const App = () => {
       <AuthProvider>
         <ThemeProvider>
           <AppRoutes />
+          <Toaster />
         </ThemeProvider>
       </AuthProvider>
     </QueryClientProvider>

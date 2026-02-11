@@ -17,12 +17,17 @@ export class ItemsOrdenTrabajoService {
           codigo_parte,
           precio_venta,
           stock_actual
+        ),
+        servicios (
+          id,
+          nombre,
+          precio_estandar,
+          tiempo_estimado_minutos
         )
       `)
       .eq('ot_id', ordenId)
-      .eq('tipo', 'repuesto')
       .order('created_at', { ascending: true });
-    
+
     if (error) throw error;
     return data;
   }
@@ -48,7 +53,7 @@ export class ItemsOrdenTrabajoService {
       `)
       .eq('id', id)
       .single();
-    
+
     if (error) throw error;
     return data;
   }
@@ -57,7 +62,7 @@ export class ItemsOrdenTrabajoService {
   static async create(item: ItemOrdenTrabajoInsert) {
     const { data, error } = await supabase
       .from('ot_detalles')
-      .insert({ ...item, tipo: 'repuesto' })
+      .insert(item)
       .select(`
         *,
         repuestos (
@@ -66,10 +71,15 @@ export class ItemsOrdenTrabajoService {
           codigo_parte,
           precio_venta,
           stock_actual
+        ),
+        servicios (
+          id,
+          nombre,
+          precio_estandar
         )
       `)
       .single();
-    
+
     if (error) throw error;
     return data;
   }
@@ -102,7 +112,7 @@ export class ItemsOrdenTrabajoService {
       .from('ot_detalles')
       .delete()
       .eq('id', id);
-    
+
     if (error) throw error;
     return true;
   }
@@ -113,19 +123,18 @@ export class ItemsOrdenTrabajoService {
       .from('ot_detalles')
       .select('subtotal')
       .eq('ot_id', ordenId);
-    
+
     if (error) throw error;
-    
+
     const total = (data || []).reduce((sum, item) => sum + (Number((item as any).subtotal) || 0), 0) || 0;
     return total;
   }
 
   // Crear múltiples items
   static async createMultiple(items: ItemOrdenTrabajoInsert[]) {
-    const itemsWithTipo = items.map(item => ({ ...item, tipo: 'repuesto' as const }));
     const { data, error } = await supabase
       .from('ot_detalles')
-      .insert(itemsWithTipo)
+      .insert(items)
       .select(`
         *,
         repuestos (
@@ -134,6 +143,11 @@ export class ItemsOrdenTrabajoService {
           codigo_parte,
           precio_venta,
           stock_actual
+        ),
+        servicios (
+          id,
+          nombre,
+          precio_estandar
         )
       `);
 
@@ -147,7 +161,7 @@ export class ItemsOrdenTrabajoService {
       .from('ot_detalles')
       .delete()
       .eq('ot_id', ordenId);
-    
+
     if (error) throw error;
     return true;
   }

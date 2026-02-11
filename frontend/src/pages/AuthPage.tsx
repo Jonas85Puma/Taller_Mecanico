@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { LoginForm } from '@/components/auth/LoginForm'
 import { useAuth } from '@/hooks/useAuth'
 import { Wrench, Shield, CheckCircle2 } from 'lucide-react'
+import { InteractiveParticles } from '@/components/ui/InteractiveParticles'
 
 export const AuthPage: React.FC = () => {
   const { user, loading } = useAuth()
@@ -33,55 +34,58 @@ export const AuthPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0a0a0c] overflow-hidden p-4 md:p-8">
-      {/* Background Glows */}
-      <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-blue-600/5 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[400px] h-[400px] bg-cyan-600/5 rounded-full blur-[100px] pointer-events-none" />
+    <div className="min-h-screen flex items-center justify-center bg-[#0a0a0c] overflow-hidden p-6 md:p-12 relative">
+      <InteractiveParticles />
 
-      <div className="w-full max-w-[1200px] mx-auto flex flex-col md:flex-row items-center justify-center gap-12 lg:gap-20 relative z-10">
-        
+      {/* Background Glows */}
+      <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
+      <div className="absolute bottom-[-10%] right-[-10%] w-[400px] h-[400px] bg-cyan-600/10 rounded-full blur-[100px] pointer-events-none" />
+
+      {/* Main Container - Balanced for large screens (not too wide) */}
+      <div className="w-full max-w-[1400px] mx-auto flex flex-col lg:flex-row items-center justify-between gap-16 lg:gap-32 relative z-10">
+
         {/* Left Side: Branding & Info */}
-        <div className="hidden md:flex md:w-1/2 flex-col justify-center space-y-8 max-w-[500px]">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-sm font-medium w-fit">
-            <span className="relative flex h-2 w-2">
+        <div className="hidden lg:flex lg:w-3/5 flex-col justify-center space-y-10 pl-4 lg:pl-0">
+          <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-sm font-semibold tracking-wide w-fit">
+            <span className="relative flex h-3 w-3">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
+              <span className="relative inline-flex rounded-full h-3 w-3 bg-blue-500"></span>
             </span>
             Plataforma SaaS v2.0
           </div>
-          
-          <div className="space-y-4">
+
+          <div className="space-y-6">
             <h1 className="text-5xl lg:text-7xl font-extrabold text-white tracking-tight leading-tight">
               Gestiona tu taller <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-cyan-400">
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-blue-300 to-cyan-300">
                 al siguiente nivel.
               </span>
             </h1>
-            <p className="text-xl text-slate-400 max-w-lg leading-relaxed">
+            <p className="text-xl lg:text-2xl text-slate-400 max-w-2xl leading-relaxed font-light">
               La solución definitiva para el control de órdenes, inventario y facturación de talleres mecánicos profesionales.
             </p>
           </div>
 
-          <div className="space-y-4 pt-4">
+          <div className="space-y-5 pt-6">
             {[
               'Multi-taller y Gestión de Personal',
               'Control de Órdenes en Tiempo Real',
               'Inventario Inteligente de Repuestos',
               'Reportes Financieros Avanzados'
             ].map((feature, i) => (
-              <div key={i} className="flex items-center gap-3 text-slate-300">
-                <div className="flex-shrink-0 h-6 w-6 rounded-full bg-blue-500/10 border border-blue-500/20 flex items-center justify-center">
-                  <CheckCircle2 className="h-4 w-4 text-blue-400" />
+              <div key={i} className="flex items-center gap-4 text-slate-300 group">
+                <div className="flex-shrink-0 h-8 w-8 rounded-full bg-blue-500/10 border border-blue-500/20 group-hover:bg-blue-500/20 group-hover:border-blue-400/40 transition-colors flex items-center justify-center">
+                  <CheckCircle2 className="h-5 w-5 text-blue-400 group-hover:text-blue-300" />
                 </div>
-                <span className="text-lg">{feature}</span>
+                <span className="text-xl font-medium tracking-wide text-slate-300 group-hover:text-white transition-colors">{feature}</span>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Right Side: Login Form */}
-        <div className="w-full md:w-[440px] flex flex-col items-center justify-center relative">
-          <div className="md:hidden text-center mb-10">
+        {/* Right Side: Login Form - Restored standard width */}
+        <div className="w-full lg:w-[460px] flex flex-col items-center justify-center relative">
+          <div className="lg:hidden text-center mb-10">
             <div className="flex items-center justify-center mb-4">
               <div className="bg-blue-600 p-3 rounded-2xl shadow-xl shadow-blue-600/20">
                 <Wrench className="h-8 w-8 text-white" />
@@ -90,18 +94,18 @@ export const AuthPage: React.FC = () => {
             <h2 className="text-3xl font-bold text-white tracking-tight">Taller Mecánico</h2>
           </div>
 
-          <div className="w-full bg-slate-900/40 backdrop-blur-xl rounded-3xl border border-slate-800/50 p-1 shadow-2xl">
+          <div className="w-full bg-neutral-950/60 backdrop-blur-2xl rounded-[2.5rem] border border-neutral-900/60 p-2 shadow-2xl lg:shadow-[0_0_80px_-20px_rgba(37,99,235,0.25)]">
             <LoginForm onSuccess={handleAuthSuccess} />
           </div>
 
           {/* Security Footer */}
-          <div className="mt-8">
-            <div className="flex items-center justify-center gap-2 text-slate-500 mb-2">
+          <div className="mt-10">
+            <div className="flex items-center justify-center gap-2 text-slate-500 mb-3 hover:text-blue-400 transition-colors cursor-help">
               <Shield className="h-4 w-4" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.2em]">Seguridad de Nivel Empresarial</span>
+              <span className="text-xs font-bold uppercase tracking-[0.25em]">Seguridad de Nivel Empresarial</span>
             </div>
-            <p className="text-[9px] text-slate-600 text-center uppercase tracking-widest leading-relaxed max-w-[300px] mx-auto">
-              Conexión cifrada de 256 bits · Respaldos automáticos · Protección de datos biométrica
+            <p className="text-[10px] text-slate-600 text-center uppercase tracking-widest leading-relaxed max-w-[320px] mx-auto opacity-70">
+              Conexión cifrada de 256 bits · Respaldos automáticos · Protección biométrica
             </p>
           </div>
         </div>

@@ -10,39 +10,45 @@ import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Textarea } from '../ui/textarea'
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
-import { Separator } from '../ui/separator'
+
+
+import { Tabs, TabsList, TabsTrigger } from '../ui/tabs'
+import { Popover, PopoverTrigger, PopoverContent } from '../ui/popover'
+import { Command, CommandInput, CommandEmpty, CommandGroup, CommandItem, CommandList } from '../ui/command'
+import { cn } from '../../lib/utils' // Asumiendo que existe utils
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../ui/table'
-import {
-  User,
-  FileText,
-  Calendar,
-  Plus,
-  Trash2,
-  Save,
   CheckCircle,
   AlertCircle,
   Wrench,
   Calculator,
-  X
+  Check,
+  ChevronsUpDown,
+  FileText,
+  Plus,
+  Trash2,
+  Save
 } from 'lucide-react'
 import { Alert, AlertDescription } from '../ui/alert'
 import { type OrdenTrabajoConCliente, ordenesTrabajoService } from '../../services/ordenesTrabajoService'
 import { ItemsOrdenTrabajoService } from '../../services/itemsOrdenTrabajoService'
+import { RepuestosService } from '../../services/repuestosService'
+import { ServiciosService } from '../../services/serviciosService'
+import { ClientesService } from '../../services/clientesService'
+import { VehiculosService } from '../../services/vehiculosService'
+import type { Repuesto, Servicio } from '../../types/database'
 import { CompleteOrderModal } from './CompleteOrderModal'
-import { validateNumber } from '../../utils/validations'
+import { validateNumber, validateEmail, validateYear, validatePlate, sanitizeInput, validateNoXSS, validateRequiredText, getValidationMessage } from '../../utils/validations'
+import { User, Car, Edit3, Lock } from 'lucide-react'
+import { Switch } from '../ui/switch'
 
 type DiagnosticItem = {
   id?: string
   cantidad: number
   precio_unitario: number
   repuesto_id?: string
+  servicio_id?: string
+  tipo: 'repuesto' | 'servicio'
+  nombre?: string // Para mostrar en la tabla (no se guarda, se infiere del ID)
 }
 
 interface DiagnosticModalProps {
@@ -59,13 +65,7 @@ const getCustomerFullName = (orden: OrdenTrabajoConCliente) => {
   return orden.clientes.nombre_completo || 'Cliente no encontrado'
 }
 
-const formatDate = (dateString: string) => {
-  return new Date(dateString).toLocaleDateString('es-PE', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  })
-}
+
 
 export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
   open,
@@ -76,19 +76,45 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
 }) => {
   const [diagnostico, setDiagnostico] = useState('')
   const [recomendaciones, setRecomendaciones] = useState('')
+  const [fechaPrometida, setFechaPrometida] = useState('')
+  const [kilometrajeIngreso, setKilometrajeIngreso] = useState('')
   const [items, setItems] = useState<DiagnosticItem[]>([])
   const [newItem, setNewItem] = useState<DiagnosticItem>({
     cantidad: 1,
-    precio_unitario: 0
+    precio_unitario: 0,
+    tipo: 'repuesto'
   })
+
+  // State for extended customer/vehicle editing
+  const [customerData, setCustomerData] = useState({
+    telefono: '',
+    email: '',
+    direccion: ''
+  })
+  const [vehicleData, setVehicleData] = useState({
+    placa: '',
+    marca: '',
+    modelo: '',
+    anio: '',
+    color: '',
+    vin: ''
+  })
+  const [enableCustomerEdit, setEnableCustomerEdit] = useState(false)
+  const [enableVehicleEdit, setEnableVehicleEdit] = useState(false)
+
+  // Estados para catálogos
+  const [availableRepuestos, setAvailableRepuestos] = useState<Repuesto[]>([])
+  const [availableServicios, setAvailableServicios] = useState<Servicio[]>([])
+  const [selectedTipo, setSelectedTipo] = useState<'repuesto' | 'servicio'>('repuesto')
+  const [openCombobox, setOpenCombobox] = useState(false)
   const [loading, setLoading] = useState(false)
   const [saveLoading, setSaveLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
-  const [errors, setErrors] = useState<{[key: string]: string}>({})
+
   const [currentMode, setCurrentMode] = useState<'view' | 'edit'>('view')
   const [showCompleteModal, setShowCompleteModal] = useState(false)
-  
+
   // Log para monitorear cambios en showCompleteModal
   useEffect(() => {
     console.log('🔄 showCompleteModal cambió a:', showCompleteModal);
@@ -97,29 +123,67 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
   const [cancelLoading, setCancelLoading] = useState(false)
   const [ordenCompleta, setOrdenCompleta] = useState<OrdenTrabajoConCliente | null>(null)
 
-  const loadExistingData = useCallback(async (loadItems = false) => {
+  // Cargar catálogos al montar (una sola vez)
+  useEffect(() => {
+    const loadCatalogs = async () => {
+      try {
+        const [repuestosData, serviciosData] = await Promise.all([
+          RepuestosService.getAll(),
+          ServiciosService.getAll()
+        ])
+        setAvailableRepuestos(repuestosData || [])
+        setAvailableServicios(serviciosData || [])
+        // setCatalogsLoaded(true)
+      } catch (err) {
+        console.error('Error cargando catálogos:', err)
+      }
+    }
+    loadCatalogs()
+  }, [])
+
+  const loadExistingData = useCallback(async () => {
     if (!orden) return
-    
+
     setLoading(true)
     try {
       setDiagnostico(orden.diagnostico_tecnico || '')
-      setRecomendaciones('') // recommendations not in schema, keep empty or use notes
+      setRecomendaciones(orden.recomendaciones || '')
+      setFechaPrometida(orden.fecha_prometida ? new Date(orden.fecha_prometida).toISOString().split('T')[0] : '')
+      setKilometrajeIngreso(orden.kilometraje_ingreso?.toString() || '')
 
-      // Solo cargar items si se especifica (modo edit)
-      if (loadItems) {
-        const existingItems = await ItemsOrdenTrabajoService.getByOrdenId(orden.id)
-        if (existingItems) {
-          const formattedItems: DiagnosticItem[] = existingItems.map(item => ({
-            id: item.id,
-            cantidad: item.cantidad,
-            precio_unitario: item.precio_unitario,
-            repuesto_id: item.repuesto_id || undefined
-          }))
-          setItems(formattedItems)
-        }
+      const existingItems = await ItemsOrdenTrabajoService.getByOrdenId(orden.id)
+      if (existingItems) {
+        const formattedItems: DiagnosticItem[] = existingItems.map((item: any) => ({
+          id: item.id,
+          cantidad: item.cantidad,
+          precio_unitario: item.precio_unitario,
+          repuesto_id: item.tipo === 'repuesto' ? (item.repuesto_id || undefined) : undefined,
+          servicio_id: item.tipo === 'servicio' ? (item.servicio_id || undefined) : undefined,
+          tipo: item.tipo || 'repuesto',
+          nombre: item.tipo === 'repuesto' ? item.repuestos?.nombre : item.servicios?.nombre
+        }))
+        setItems(formattedItems)
       } else {
-        // En modo view, limpiar items para evitar mostrar datos obsoletos
         setItems([])
+      }
+
+      // Populate extended data
+      if (orden.clientes) {
+        setCustomerData({
+          telefono: orden.clientes.telefono || '',
+          email: orden.clientes.email || '',
+          direccion: orden.clientes.direccion || ''
+        })
+      }
+      if (orden.vehiculos) {
+        setVehicleData({
+          placa: orden.vehiculos.placa || '',
+          marca: orden.vehiculos.marca || '',
+          modelo: orden.vehiculos.modelo || '',
+          anio: orden.vehiculos.anio?.toString() || '',
+          color: orden.vehiculos.color || '',
+          vin: orden.vehiculos.vin || ''
+        })
       }
     } catch (error) {
       console.error('Error al cargar datos:', error)
@@ -133,12 +197,12 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
   const loadOrdenCompleta = useCallback(async () => {
     console.log('🔄 Iniciando loadOrdenCompleta');
     console.log('📋 orden?.id:', orden?.id);
-    
+
     if (!orden?.id) {
       console.log('❌ No hay orden.id, saliendo de loadOrdenCompleta');
       return;
     }
-    
+
     try {
       console.log('🔍 Llamando a ordenesTrabajoService.getById con ID:', orden.id);
       const ordenCompleta = await ordenesTrabajoService.getById(orden.id);
@@ -157,21 +221,24 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
       // Determinar el modo inicial basado en el estado de la orden
       const initialMode = (['recibida', 'en_diagnostico', 'pendiente', 'diagnostico'].includes(orden.estado) && (!orden.diagnostico_tecnico || orden.diagnostico_tecnico.trim() === '')) ? 'view' : mode
       setCurrentMode(initialMode)
-      
-      // Solo cargar items si está en modo edit
-      const shouldLoadItems = initialMode === 'edit'
-      loadExistingData(shouldLoadItems)
+
+      // Cargar items siempre (ya no condicional)
+      loadExistingData()
     }
   }, [open, orden, loadExistingData, mode])
 
   const resetForm = () => {
     setDiagnostico('')
     setRecomendaciones('')
+    setFechaPrometida('')
+    setKilometrajeIngreso('')
     setItems([])
     setNewItem({
       cantidad: 1,
-      precio_unitario: 0
+      precio_unitario: 0,
+      tipo: 'repuesto'
     })
+    setSelectedTipo('repuesto')
     setError('')
     setSuccess(false)
   }
@@ -188,20 +255,28 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
   // Función de cálculo de subtotal removida ya que no se almacena en la base de datos
 
   const addItem = () => {
-    const newErrors: {[key: string]: string} = {}
-    
+    const newErrors: { [key: string]: string } = {}
+
     // Validar cantidad
     if (!validateNumber(String(newItem.cantidad)) || newItem.cantidad <= 0) {
       newErrors.newItemCantidad = 'La cantidad debe ser un número mayor a 0'
     }
-    
-    // Validar precio
-    if (!validateNumber(String(newItem.precio_unitario)) || newItem.precio_unitario <= 0) {
-      newErrors.newItemPrecio = 'El precio debe ser un número mayor a 0'
+
+    // Validar item seleccionado
+    if (newItem.tipo === 'repuesto' && !newItem.repuesto_id) {
+      newErrors.itemSelection = 'Seleccione un repuesto'
     }
-    
+    if (newItem.tipo === 'servicio' && !newItem.servicio_id) {
+      newErrors.itemSelection = 'Seleccione un servicio'
+    }
+
+    // Validar precio
+    if (!validateNumber(String(newItem.precio_unitario)) || newItem.precio_unitario < 0) { // precio puede ser 0
+      newErrors.newItemPrecio = 'El precio debe ser un número válido'
+    }
+
     if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors)
+
       setError('Complete correctamente todos los campos del item')
       return
     }
@@ -211,11 +286,16 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
     }
 
     setItems(prev => [...prev, item])
+    setItems(prev => [...prev, item])
     setNewItem({
       cantidad: 1,
-      precio_unitario: 0
+      precio_unitario: 0,
+      tipo: selectedTipo,
+      repuesto_id: undefined,
+      servicio_id: undefined,
+      nombre: undefined
     })
-    setErrors({})
+
     setError('')
   }
 
@@ -223,47 +303,7 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
     setItems(prev => prev.filter((_, i) => i !== index))
   }
 
-  const updateItemQuantity = (index: number, cantidad: number) => {
-    // Validar que sea un número válido y mayor a 0
-    if (!validateNumber(String(cantidad)) || cantidad <= 0) {
-      setErrors(prev => ({ ...prev, [`itemCantidad${index}`]: 'La cantidad debe ser un número mayor a 0' }))
-      return
-    }
-    
-    // Limpiar error si la validación pasa
-    setErrors(prev => {
-      const newErrors = { ...prev }
-      delete newErrors[`itemCantidad${index}`]
-      return newErrors
-    })
-    
-    setItems(prev => prev.map((item, i) => 
-      i === index 
-        ? { ...item, cantidad }
-        : item
-    ))
-  }
 
-  const updateItemPrice = (index: number, precio: number) => {
-    // Validar que sea un número válido y mayor a 0
-    if (!validateNumber(String(precio)) || precio <= 0) {
-      setErrors(prev => ({ ...prev, [`itemPrecio${index}`]: 'El precio debe ser un número mayor a 0' }))
-      return
-    }
-    
-    // Limpiar error si la validación pasa
-    setErrors(prev => {
-      const newErrors = { ...prev }
-      delete newErrors[`itemPrecio${index}`]
-      return newErrors
-    })
-    
-    setItems(prev => prev.map((item, i) => 
-      i === index 
-        ? { ...item, precio_unitario: precio }
-        : item
-    ))
-  }
 
   const calculateTotal = () => {
     return items.reduce((total, item) => total + (item.cantidad * item.precio_unitario), 0)
@@ -277,7 +317,7 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
 
     try {
       await ordenesTrabajoService.cancelarOrden(orden.id)
-      
+
       setSuccess(true)
       setTimeout(() => {
         handleModalClose(false)
@@ -304,21 +344,101 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
   const handleSaveDiagnostic = async () => {
     if (!orden) return
 
-    if (!diagnostico.trim()) {
+    // Validar y sanitizar diagnóstico
+    const sanitizedDiagnostico = sanitizeInput(diagnostico)
+    const sanitizedRecomendaciones = sanitizeInput(recomendaciones)
+
+    if (!validateNoXSS(diagnostico) || !validateNoXSS(recomendaciones)) {
+      setError('El diagnóstico o recomendaciones contienen caracteres no permitidos')
+      return
+    }
+
+    if (!sanitizedDiagnostico.trim()) {
       setError('El diagnóstico es obligatorio')
       return
+    }
+
+    if (!validateRequiredText(sanitizedDiagnostico, 10)) {
+      setError(getValidationMessage('diagnóstico', 'required') + ' (mínimo 10 caracteres)')
+      return
+    }
+
+    // Validaciones de datos extendidos
+    if (enableCustomerEdit) {
+      if (customerData.email && !validateEmail(customerData.email)) {
+        setError('El formato del correo electrónico no es válido')
+        return
+      }
+      // Sanitizar datos de cliente
+      customerData.telefono = sanitizeInput(customerData.telefono)
+      customerData.direccion = sanitizeInput(customerData.direccion)
+    }
+
+    if (enableVehicleEdit) {
+      if (!vehicleData.placa) {
+        setError('La placa del vehículo es obligatoria')
+        return
+      }
+
+      const sanitizedPlaca = sanitizeInput(vehicleData.placa).toUpperCase()
+
+      if (!validatePlate(sanitizedPlaca)) {
+        setError(getValidationMessage('placa', 'plate'))
+        return
+      }
+      if (vehicleData.anio && !validateYear(vehicleData.anio)) {
+        setError(getValidationMessage('año', 'year'))
+        return
+      }
+
+      // Sanitizar datos vehículo
+      vehicleData.marca = sanitizeInput(vehicleData.marca)
+      vehicleData.modelo = sanitizeInput(vehicleData.modelo)
+      vehicleData.color = sanitizeInput(vehicleData.color)
+      vehicleData.vin = sanitizeInput(vehicleData.vin).toUpperCase()
+      vehicleData.placa = sanitizedPlaca
     }
 
     setSaveLoading(true)
     setError('')
 
     try {
+      // 1. Actualizar datos de cliente y vehículo si corresponde
+      const updates = []
+
+      if (enableCustomerEdit && orden.clientes?.id) {
+        updates.push(ClientesService.update(orden.clientes.id, {
+          telefono: customerData.telefono,
+          email: customerData.email,
+          direccion: customerData.direccion
+        }))
+      }
+
+      if (enableVehicleEdit && orden.vehiculos?.id) {
+        updates.push(VehiculosService.update(orden.vehiculos.id, {
+          placa: vehicleData.placa,
+          marca: vehicleData.marca,
+          modelo: vehicleData.modelo,
+          anio: parseInt(vehicleData.anio) || 0,
+          color: vehicleData.color,
+          vin: vehicleData.vin
+        }))
+      }
+
+      if (updates.length > 0) {
+        await Promise.all(updates)
+      }
+
+      // 2. Guardar diagnóstico (Lógica original)
       const total = calculateTotal()
 
       // Actualizar orden
       await ordenesTrabajoService.actualizarOrden(orden.id, {
-        diagnostico_tecnico: diagnostico.trim(),
+        diagnostico_tecnico: sanitizedDiagnostico,
+        recomendaciones: sanitizedRecomendaciones,
         total_estimado: total,
+        fecha_prometida: fechaPrometida || null,
+        kilometraje_ingreso: kilometrajeIngreso ? parseInt(kilometrajeIngreso) : undefined,
         estado: items.length > 0 ? 'en_progreso' : 'diagnostico'
       })
 
@@ -334,8 +454,9 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
       for (const item of items) {
         await ItemsOrdenTrabajoService.create({
           ot_id: orden.id,
-          repuesto_id: item.repuesto_id || null,
-          tipo: 'repuesto',
+          repuesto_id: item.tipo === 'repuesto' ? (item.repuesto_id || null) : null,
+          servicio_id: item.tipo === 'servicio' ? (item.servicio_id || null) : null,
+          tipo: item.tipo,
           cantidad: item.cantidad,
           precio_unitario: item.precio_unitario
         })
@@ -358,7 +479,7 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={handleModalClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-xl font-bold text-violet-800">
             {currentMode === 'edit' ? 'Completar Diagnóstico' : 'Detalles de la Orden'}
@@ -377,114 +498,90 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
           </div>
         ) : (
           <div className="space-y-6">
-            {/* Información de la orden */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-violet-800 flex items-center gap-2">
+            {/* Información de la orden - Solo visible en modo view */}
+            {currentMode === 'view' && (
+              <div className="bg-white dark:bg-neutral-900 rounded-lg border dark:border-neutral-800 shadow-sm p-4">
+                <div className="flex items-center gap-2 mb-4 text-violet-800 dark:text-violet-400 font-semibold border-b dark:border-neutral-800 pb-2">
                   <FileText className="h-5 w-5" />
-                  Información de la Orden
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="flex items-center gap-3">
-                    <User className="h-4 w-4 text-violet-600" />
-                    <div>
-                      <p className="text-sm font-medium text-gray-600">Cliente</p>
-                      <p className="text-gray-900">{getCustomerFullName(orden)}</p>
-                    </div>
+                  <span>Información de la Orden</span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block mb-1">Cliente</label>
+                    <div className="font-medium text-gray-900 dark:text-gray-100">{getCustomerFullName(orden)}</div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <FileText className="h-4 w-4 text-violet-600" />
-                    <div>
-                      <p className="text-sm font-medium text-gray-600">Documento</p>
-                      <p className="text-gray-900">{orden.clientes?.numero_documento || 'No especificado'}</p>
-                    </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block mb-1">Documento</label>
+                    <div className="font-medium text-gray-900 dark:text-gray-100">{orden.clientes?.numero_documento || 'No especificado'}</div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <FileText className="h-4 w-4 text-violet-600" />
-                    <div>
-                      <p className="text-sm font-medium text-gray-600">Número de Orden</p>
-                      <p className="text-gray-900">{orden.numero_orden}</p>
-                    </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block mb-1">Número de Orden</label>
+                    <div className="font-medium text-gray-900 dark:text-gray-100">{orden.numero_orden}</div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <Calendar className="h-4 w-4 text-violet-600 dark:text-white" />
-                    <div>
-                      <p className="text-sm font-medium text-gray-600 dark:text-gray-300">Fecha de Ingreso</p>
-                      <p className="text-gray-900 dark:text-white">{formatDate(orden.created_at)}</p>
-                    </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block mb-1">Vehículo</label>
+                    <div className="font-medium text-gray-900 dark:text-gray-100">{orden.vehiculos?.placa || '---'}</div>
+                    <div className="text-xs text-gray-500">{orden.vehiculos?.marca} {orden.vehiculos?.modelo}</div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <AlertCircle className="h-4 w-4 text-violet-600" />
-                    <div>
-                      <p className="text-sm font-medium text-gray-600">Estado</p>
-                      <p className="text-gray-900 capitalize">{orden.estado.replace('_', ' ')}</p>
-                    </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block mb-1">Estado</label>
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${orden.estado === 'entregado' ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' :
+                      orden.estado === 'pendiente' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300' :
+                        'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300'
+                      }`}>
+                      {orden.estado.replace('_', ' ')}
+                    </span>
                   </div>
-                  <div className="md:col-span-3">
-                    <p className="text-sm font-medium text-gray-600 mb-1">Problema Reportado</p>
-                    <p className="text-gray-900 dark:text-gray-100 bg-gray-50 dark:bg-transparent p-3 rounded-md">
-                      {orden.diagnostico_cliente || 'Sin descripción'}
-                    </p>
+                  <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block mb-1">Fecha</label>
+                    <div className="font-medium text-gray-900 dark:text-gray-100">{new Date(orden.created_at).toLocaleDateString()}</div>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
+
+                <div className="mt-6">
+                  <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block mb-1">Problema Reportado</label>
+                  <div className="bg-gray-50 dark:bg-neutral-800 p-3 rounded-md border dark:border-neutral-700 text-gray-700 dark:text-gray-300 text-sm italic">
+                    "{orden.diagnostico_cliente || 'No especificado'}"
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Botones de acción en modo view */}
             {currentMode === 'view' && (
-              <div className="flex gap-3 justify-center">
-                <Button 
+              <div className="flex gap-3 justify-end pt-2">
+                <Button
                   variant="outline"
                   onClick={() => handleModalClose(false)}
-                  className="flex-1 max-w-xs"
                 >
                   Cerrar
                 </Button>
-                {(['ticket_inicial', 'recibida', 'en_diagnostico', 'cotizada', 'aprobada', 'en_progreso'].includes(orden.estado)) && (
-                  <>
-                    <Button 
-                      variant="outline"
-                      onClick={() => setShowCancelConfirm(true)}
-                      className="flex-1 max-w-xs text-red-600 border-red-300 hover:bg-red-50 dark:border-0"
-                    >
-                      <X className="h-4 w-4 mr-2" />
-                      Cancelar Orden
-                    </Button>
-                    <Button 
-                      onClick={async () => {
-                        console.log('🔄 Botón Completar Orden clickeado');
-                        console.log('📋 Estado actual de showCompleteModal:', showCompleteModal);
-                        console.log('📋 Orden actual:', orden);
-                        try {
-                          await loadOrdenCompleta();
-                          console.log('✅ loadOrdenCompleta completado');
-                          setShowCompleteModal(true);
-                          console.log('✅ setShowCompleteModal(true) ejecutado');
-                        } catch (error) {
-                          console.error('❌ Error en onClick del botón Completar Orden:', error);
-                        }
-                      }}
-                      className="bg-violet-600 hover:bg-violet-700 text-white flex-1 max-w-xs"
-                    >
-                      <CheckCircle className="h-4 w-4 mr-2" />
-                      Completar Orden
-                    </Button>
-                  </>
-                )}
-                {(['ticket_inicial', 'recibida', 'en_diagnostico', 'cotizada', 'aprobada', 'en_progreso'].includes(orden.estado)) && (
-                  <Button 
+                {(['pendiente', 'diagnostico', 'en_progreso'].includes(orden.estado)) && (
+                  <Button
                     onClick={async () => {
                       setCurrentMode('edit')
-                      // Cargar items existentes cuando se cambia a modo edit
-                      await loadExistingData(true)
+                      await loadExistingData()
                     }}
-                    variant="outline"
-                    className="flex-1 max-w-xs"
+                    className="bg-violet-600 hover:bg-violet-700 text-white"
                   >
                     <Wrench className="h-4 w-4 mr-2" />
                     Completar Diagnóstico
+                  </Button>
+                )}
+                {(['pendiente', 'diagnostico', 'en_progreso', 'recibida'].includes(orden.estado)) && (
+                  <Button
+                    onClick={async () => {
+                      try {
+                        await loadOrdenCompleta();
+                        setShowCompleteModal(true);
+                      } catch (e) { console.error(e) }
+                    }}
+                    className="bg-green-600 hover:bg-green-700 text-white"
+                  >
+                    <CheckCircle className="h-4 w-4 mr-2" />
+                    Completar Orden
                   </Button>
                 )}
               </div>
@@ -492,268 +589,507 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
 
             {loading ? (
               <div className="text-center py-8">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 dark:border-b-0 border-violet-600 mx-auto"></div>
-                <p className="text-gray-600 mt-2">Cargando datos...</p>
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-violet-600 mx-auto"></div>
+                <p className="text-gray-600 dark:text-gray-400 mt-2">Cargando datos...</p>
               </div>
             ) : (
               <>
-                {/* Mostrar diagnóstico y recomendaciones solo en modo edit o si ya tienen datos */}
-                {(currentMode === 'edit' || (diagnostico && diagnostico.trim() !== '') || (recomendaciones && recomendaciones.trim() !== '')) && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-violet-800 flex items-center gap-2">
-                        <Wrench className="h-5 w-5" />
-                        Diagnóstico Técnico
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div>
-                        <Label htmlFor="diagnostico">Diagnóstico *</Label>
-                        {currentMode === 'edit' ? (
-                          <Textarea
-                            id="diagnostico"
-                            placeholder="Describa el diagnóstico técnico del problema..."
-                            value={diagnostico}
-                            onChange={(e) => {
-                              setDiagnostico(e.target.value)
-                              setError('')
-                            }}
-                            rows={4}
-                            className="mt-1"
-                            disabled={orden.estado === 'entregado' || orden.estado === 'cancelado'}
-                          />
-                        ) : (
-                          <p className="text-gray-700 bg-gray-50 p-3 rounded-md mt-1">{diagnostico || 'No especificado'}</p>
-                        )}
+                {/* New Client and Vehicle Forms in Edit Mode */}
+                {currentMode === 'edit' && (
+                  <div className="space-y-6">
+                    {/* Header contextual en modo edición */}
+                    <div className="bg-blue-50 dark:bg-blue-900/10 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-4">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <h4 className="font-semibold text-blue-900 dark:text-blue-300">Problema Reportado</h4>
+                          <p className="text-blue-800 dark:text-blue-400 text-sm mt-1 italic">"{orden.diagnostico_cliente || 'No especificado'}"</p>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-xs font-bold text-blue-500 uppercase tracking-wide block">Orden #</span>
+                          <span className="font-mono font-bold text-blue-900 dark:text-blue-300">{orden.numero_orden}</span>
+                        </div>
                       </div>
-                      <div>
-                        <Label htmlFor="recomendaciones">Recomendaciones</Label>
-                        {currentMode === 'edit' ? (
-                          <Textarea
-                            id="recomendaciones"
-                            placeholder="Recomendaciones adicionales para el cliente..."
-                            value={recomendaciones}
-                            onChange={(e) => setRecomendaciones(e.target.value)}
-                            rows={3}
-                            className="mt-1"
-                            disabled={orden.estado === 'entregado' || orden.estado === 'cancelado'}
-                          />
-                        ) : (
-                          <p className="text-gray-700 bg-gray-50 p-3 rounded-md mt-1">{recomendaciones || 'No especificado'}</p>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-
-                {/* Cotización - Solo mostrar en modo edit o si ya tiene items */}
-                {(currentMode === 'edit' || items.length > 0) && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-violet-800 flex items-center gap-2">
-                        <Calculator className="h-5 w-5" />
-                        Cotización
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                    {/* Agregar nuevo item */}
-                    {(orden.estado === 'pendiente' || orden.estado === 'diagnostico' || orden.estado === 'en_progreso') && (
-                      <Card className="bg-gray-50">
-                        <CardHeader>
-                          <CardTitle className="text-sm font-medium">Agregar Item</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                            {/* Campo descripción removido - no existe en la base de datos */}
-                            <div>
-                              <Label htmlFor="cantidad">Cantidad</Label>
-                              <Input
-                                id="cantidad"
-                                type="number"
-                                min="1"
-                                value={newItem.cantidad}
-                                onChange={(e) => {
-                                  const value = parseInt(e.target.value) || 1
-                                  setNewItem(prev => ({ ...prev, cantidad: value }))
-                                  // Limpiar error al escribir
-                                  if (errors.newItemCantidad) {
-                                    setErrors(prev => {
-                                      const newErrors = { ...prev }
-                                      delete newErrors.newItemCantidad
-                                      return newErrors
-                                    })
-                                  }
-                                }}
-                                className={errors.newItemCantidad ? 'border-red-500' : ''}
-                              />
-                              {errors.newItemCantidad && (
-                                <p className="text-red-500 text-sm mt-1">{errors.newItemCantidad}</p>
-                              )}
-                            </div>
-                            <div>
-                              <Label htmlFor="precio">Precio Unit.</Label>
-                              <Input
-                                id="precio"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={newItem.precio_unitario}
-                                onChange={(e) => {
-                                  const value = parseFloat(e.target.value) || 0
-                                  setNewItem(prev => ({ ...prev, precio_unitario: value }))
-                                  // Limpiar error al escribir
-                                  if (errors.newItemPrecio) {
-                                    setErrors(prev => {
-                                      const newErrors = { ...prev }
-                                      delete newErrors.newItemPrecio
-                                      return newErrors
-                                    })
-                                  }
-                                }}
-                                className={errors.newItemPrecio ? 'border-red-500' : ''}
-                              />
-                              {errors.newItemPrecio && (
-                                <p className="text-red-500 text-sm mt-1">{errors.newItemPrecio}</p>
-                              )}
-                            </div>
-                            <div className="flex items-end">
-                              <Button onClick={addItem} className="w-full">
-                                <Plus className="h-4 w-4 mr-1" />
-                                Agregar
-                              </Button>
-                            </div>
-                          </div>
-                          <div className="mt-2 text-sm text-gray-600">
-                            Subtotal: S/ {(newItem.cantidad * newItem.precio_unitario).toFixed(2)}
-                          </div>
-                        </CardContent>
-                      </Card>
-                    )}
-
-                    {/* Lista de items */}
-                    {items.length > 0 && (
-                      <div className="overflow-x-auto">
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>Repuesto ID</TableHead>
-                              <TableHead>Cantidad</TableHead>
-                              <TableHead>Precio Unit.</TableHead>
-                              <TableHead>Subtotal</TableHead>
-                              {(orden.estado === 'pendiente' || orden.estado === 'diagnostico' || orden.estado === 'en_progreso') && (
-                                <TableHead>Acciones</TableHead>
-                              )}
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {items.map((item, index) => (
-                              <TableRow key={index}>
-                                <TableCell>{item.repuesto_id || 'N/A'}</TableCell>
-                                <TableCell>
-                                  {(orden.estado === 'pendiente' || orden.estado === 'diagnostico' || orden.estado === 'en_progreso') ? (
-                                    <div>
-                                      <Input
-                                        type="number"
-                                        min="1"
-                                        value={item.cantidad}
-                                        onChange={(e) => updateItemQuantity(index, parseInt(e.target.value) || 1)}
-                                        className={`w-20 ${errors[`itemCantidad${index}`] ? 'border-red-500' : ''}`}
-                                      />
-                                      {errors[`itemCantidad${index}`] && (
-                                        <p className="text-red-500 text-xs mt-1">{errors[`itemCantidad${index}`]}</p>
-                                      )}
-                                    </div>
-                                  ) : (
-                                    item.cantidad
-                                  )}
-                                </TableCell>
-                                <TableCell>
-                                  {(orden.estado === 'pendiente' || orden.estado === 'diagnostico' || orden.estado === 'en_progreso') ? (
-                                    <div>
-                                      <Input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        value={item.precio_unitario}
-                                        onChange={(e) => updateItemPrice(index, parseFloat(e.target.value) || 0)}
-                                        className={`w-24 ${errors[`itemPrecio${index}`] ? 'border-red-500' : ''}`}
-                                      />
-                                      {errors[`itemPrecio${index}`] && (
-                                        <p className="text-red-500 text-xs mt-1">{errors[`itemPrecio${index}`]}</p>
-                                      )}
-                                    </div>
-                                  ) : (
-                                    `S/ ${item.precio_unitario.toFixed(2)}`
-                                  )}
-                                </TableCell>
-                                <TableCell className="font-medium">
-                                  S/ {(item.cantidad * item.precio_unitario).toFixed(2)}
-                                </TableCell>
-                                {(orden.estado === 'pendiente' || orden.estado === 'diagnostico' || orden.estado === 'en_progreso') && (
-                                  <TableCell>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => removeItem(index)}
-                                      className="text-red-600"
-                                    >
-                                      <Trash2 className="h-4 w-4" />
-                                    </Button>
-                                  </TableCell>
-                                )}
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    )}
-
-                    {/* Total */}
-                    <Separator />
-                    <div className="flex justify-between items-center text-lg font-semibold">
-                      <span>Total:</span>
-                      <span className="text-violet-800">S/ {calculateTotal().toFixed(2)}</span>
                     </div>
-                  </CardContent>
-                </Card>
+
+                    {/* Datos del Cliente */}
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="text-violet-800 flex items-center gap-2 justify-between">
+                          <div className="flex items-center gap-2">
+                            <User className="h-5 w-5" />
+                            Datos del Cliente
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Label htmlFor="editar-cliente" className="text-sm font-normal">
+                              {enableCustomerEdit ? (
+                                <span className="flex items-center gap-1 text-green-600">
+                                  <Edit3 className="h-4 w-4" />
+                                  Edición habilitada
+                                </span>
+                              ) : (
+                                <span className="flex items-center gap-1 text-gray-500">
+                                  <Lock className="h-4 w-4" />
+                                  Solo lectura
+                                </span>
+                              )}
+                            </Label>
+                            <Switch
+                              id="editar-cliente"
+                              checked={enableCustomerEdit}
+                              onCheckedChange={setEnableCustomerEdit}
+                            />
+                          </div>
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        {/* Datos de Solo lectura */}
+                        <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg border border-blue-200 dark:border-blue-700">
+                          <h4 className="font-medium text-blue-900 dark:text-blue-100 mb-3">Datos de Cliente (Solo lectura)</h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                              <Label className="text-blue-800 dark:text-blue-200">Nombre Completo</Label>
+                              <Input
+                                value={orden.clientes?.nombre_completo || ''}
+                                disabled
+                                className="bg-blue-100 dark:bg-blue-800/30 text-blue-900 dark:text-blue-100 cursor-not-allowed"
+                              />
+                            </div>
+                            <div>
+                              <Label className="text-blue-800 dark:text-blue-200">Documento</Label>
+                              <Input
+                                value={orden.clientes?.numero_documento || ''}
+                                disabled
+                                className="bg-blue-100 dark:bg-blue-800/30 text-blue-900 dark:text-blue-100 cursor-not-allowed"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Campos editables del cliente */}
+                        <div className="space-y-4">
+                          <h4 className="font-medium text-gray-900">Datos Editables</h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                              <Label htmlFor="telefono">Teléfono</Label>
+                              <Input
+                                id="telefono"
+                                value={customerData.telefono}
+                                onChange={(e) => setCustomerData({ ...customerData, telefono: e.target.value })}
+                                placeholder="Número de teléfono"
+                                disabled={!enableCustomerEdit}
+                                className={!enableCustomerEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                              />
+                            </div>
+                            <div>
+                              <Label htmlFor="email">Correo</Label>
+                              <Input
+                                id="email"
+                                value={customerData.email}
+                                onChange={(e) => setCustomerData({ ...customerData, email: e.target.value })}
+                                placeholder="correo@ejemplo.com"
+                                disabled={!enableCustomerEdit}
+                                className={!enableCustomerEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                              />
+                            </div>
+                            <div className="md:col-span-2">
+                              <Label htmlFor="direccion">Dirección</Label>
+                              <Input
+                                id="direccion"
+                                value={customerData.direccion}
+                                onChange={(e) => setCustomerData({ ...customerData, direccion: e.target.value })}
+                                placeholder="Dirección completa"
+                                disabled={!enableCustomerEdit}
+                                className={!enableCustomerEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+
+                    {/* Datos del Vehículo */}
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="text-violet-800 flex items-center gap-2 justify-between">
+                          <div className="flex items-center gap-2">
+                            <Car className="h-5 w-5" />
+                            Datos del Vehículo
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Label htmlFor="editar-vehiculo" className="text-sm font-normal">
+                              {enableVehicleEdit ? (
+                                <span className="flex items-center gap-1 text-green-600">
+                                  <Edit3 className="h-4 w-4" />
+                                  Edición habilitada
+                                </span>
+                              ) : (
+                                <span className="flex items-center gap-1 text-gray-500">
+                                  <Lock className="h-4 w-4" />
+                                  Solo lectura
+                                </span>
+                              )}
+                            </Label>
+                            <Switch
+                              id="editar-vehiculo"
+                              checked={enableVehicleEdit}
+                              onCheckedChange={setEnableVehicleEdit}
+                            />
+                          </div>
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div>
+                            <Label htmlFor="placa">Placa</Label>
+                            <Input
+                              id="placa"
+                              value={vehicleData.placa}
+                              onChange={(e) => setVehicleData({ ...vehicleData, placa: e.target.value.toUpperCase() })}
+                              placeholder="ABC-123"
+                              disabled={!enableVehicleEdit}
+                              className={!enableVehicleEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="marca">Marca</Label>
+                            <Input
+                              id="marca"
+                              value={vehicleData.marca}
+                              onChange={(e) => setVehicleData({ ...vehicleData, marca: e.target.value })}
+                              placeholder="Marca"
+                              disabled={!enableVehicleEdit}
+                              className={!enableVehicleEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="modelo">Modelo</Label>
+                            <Input
+                              id="modelo"
+                              value={vehicleData.modelo}
+                              onChange={(e) => setVehicleData({ ...vehicleData, modelo: e.target.value })}
+                              placeholder="Modelo"
+                              disabled={!enableVehicleEdit}
+                              className={!enableVehicleEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="anio">Año</Label>
+                            <Input
+                              id="anio"
+                              type="number"
+                              value={vehicleData.anio}
+                              onChange={(e) => setVehicleData({ ...vehicleData, anio: e.target.value })}
+                              placeholder="YYYY"
+                              disabled={!enableVehicleEdit}
+                              className={!enableVehicleEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="color">Color</Label>
+                            <Input
+                              id="color"
+                              value={vehicleData.color}
+                              onChange={(e) => setVehicleData({ ...vehicleData, color: e.target.value })}
+                              placeholder="Color"
+                              disabled={!enableVehicleEdit}
+                              className={!enableVehicleEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="vin">VIN</Label>
+                            <Input
+                              id="vin"
+                              value={vehicleData.vin}
+                              onChange={(e) => setVehicleData({ ...vehicleData, vin: e.target.value.toUpperCase() })}
+                              placeholder="VIN"
+                              disabled={!enableVehicleEdit}
+                              className={!enableVehicleEdit ? 'bg-gray-100 cursor-not-allowed' : ''}
+                              maxLength={17}
+                            />
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
                 )}
 
-                {/* Botones de acción - Solo en modo edit */}
-                {currentMode === 'edit' && (orden.estado === 'pendiente' || orden.estado === 'en_progreso') && (
-                  <div className="flex gap-3 pt-4">
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        setCurrentMode('view')
-                        setError('')
-                      }}
-                      className="flex-1"
-                    >
+                {/* Diagnóstico y Recomendaciones - Visible en Edit o si hay datos */}
+                {(currentMode === 'edit' || (diagnostico && diagnostico.trim() !== '') || (recomendaciones && recomendaciones.trim() !== '')) && (
+                  <div className="bg-white rounded-lg border shadow-sm p-4 space-y-4">
+                    <div className="flex items-center gap-2 mb-2 text-violet-800 font-semibold border-b pb-2">
+                      <Wrench className="h-5 w-5" />
+                      <span>Diagnóstico Técnico</span>
+                    </div>
+
+                    <div>
+                      <Label htmlFor="diagnostico" className="mb-1.5 block">Diagnóstico *</Label>
+                      {currentMode === 'edit' ? (
+                        <Textarea
+                          id="diagnostico"
+                          placeholder="Describa el diagnóstico técnico..."
+                          value={diagnostico}
+                          onChange={(e) => {
+                            setDiagnostico(e.target.value)
+                            setError('')
+                          }}
+                          rows={4}
+                          disabled={orden.estado === 'entregado'}
+                        />
+                      ) : (
+                        <div className="p-3 bg-gray-50 rounded-md border text-sm">{diagnostico}</div>
+                      )}
+                    </div>
+
+                    <div>
+                      <Label htmlFor="recomendaciones" className="mb-1.5 block">Recomendaciones</Label>
+                      {currentMode === 'edit' ? (
+                        <Textarea
+                          id="recomendaciones"
+                          placeholder="Recomendaciones adicionales..."
+                          value={recomendaciones}
+                          onChange={(e) => setRecomendaciones(e.target.value)}
+                          rows={3}
+                          disabled={orden.estado === 'entregado'}
+                        />
+                      ) : (
+                        <div className="p-3 bg-gray-50 rounded-md border text-sm">{recomendaciones || 'Ninguna'}</div>
+                      )}
+                    </div>
+
+                    {/* Kilometraje y Fecha Prometida en grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <Label htmlFor="kilometrajeIngreso" className="mb-1.5 block">Kilometraje de Ingreso</Label>
+                        {currentMode === 'edit' ? (
+                          <Input
+                            id="kilometrajeIngreso"
+                            type="number"
+                            placeholder="Ej: 50000"
+                            value={kilometrajeIngreso}
+                            onChange={(e) => setKilometrajeIngreso(e.target.value)}
+                            disabled={orden.estado === 'entregado'}
+                            min="0"
+                          />
+                        ) : (
+                          <div className="p-3 bg-gray-50 rounded-md border text-sm">
+                            {kilometrajeIngreso ? `${parseInt(kilometrajeIngreso).toLocaleString()} km` : 'No registrado'}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="fechaPrometida" className="mb-1.5 block">Fecha Prometida de Entrega</Label>
+                        {currentMode === 'edit' ? (
+                          <Input
+                            id="fechaPrometida"
+                            type="date"
+                            value={fechaPrometida}
+                            onChange={(e) => setFechaPrometida(e.target.value)}
+                            min={new Date().toISOString().split('T')[0]}
+                            disabled={orden.estado === 'entregado'}
+                          />
+                        ) : (
+                          <div className="p-3 bg-gray-50 rounded-md border text-sm">
+                            {fechaPrometida ? new Date(fechaPrometida).toLocaleDateString('es-PE') : 'No establecida'}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Items / Cotización - Visible en Edit o si hay items */}
+                {(currentMode === 'edit' || items.length > 0) && (
+                  <div className="bg-white rounded-lg border shadow-sm p-4 space-y-4">
+                    <div className="flex items-center justify-between mb-2 text-violet-800 font-semibold border-b pb-2">
+                      <div className="flex items-center gap-2">
+                        <Calculator className="h-5 w-5" />
+                        <span>Items Sugeridos</span>
+                      </div>
+                    </div>
+
+                    {currentMode === 'edit' && (
+                      <div className="bg-gray-50 p-3 rounded-lg border space-y-3">
+                        {/* Selector de Tipo */}
+                        <Tabs
+                          value={selectedTipo}
+                          onValueChange={(val) => {
+                            const tipo = val as 'repuesto' | 'servicio'
+                            setSelectedTipo(tipo)
+                            setNewItem(prev => ({ ...prev, tipo, repuesto_id: undefined, servicio_id: undefined, nombre: undefined, precio_unitario: 0 }))
+                          }}
+                          className="w-full"
+                        >
+                          <TabsList className="grid w-full grid-cols-2">
+                            <TabsTrigger value="repuesto">Repuesto</TabsTrigger>
+                            <TabsTrigger value="servicio">Servicio (Mano de Obra)</TabsTrigger>
+                          </TabsList>
+                        </Tabs>
+
+                        {/* Selector de Item e Inputs - Grid Responsive */}
+                        <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr_1fr_auto] gap-3 items-end">
+                          <div className="flex flex-col gap-1.5">
+                            <Label className="text-xs">
+                              {selectedTipo === 'repuesto' ? 'Seleccionar Repuesto' : 'Seleccionar Servicio'}
+                            </Label>
+                            <Popover open={openCombobox} onOpenChange={setOpenCombobox}>
+                              <PopoverTrigger asChild>
+                                <Button
+                                  variant="outline"
+                                  role="combobox"
+                                  aria-expanded={openCombobox}
+                                  className="w-full justify-between font-normal bg-white"
+                                >
+                                  {newItem.repuesto_id || newItem.servicio_id
+                                    ? (selectedTipo === 'repuesto'
+                                      ? availableRepuestos.find((r) => r.id === newItem.repuesto_id)?.nombre
+                                      : availableServicios.find((s) => s.id === newItem.servicio_id)?.nombre)
+                                    : `Buscar ${selectedTipo}...`}
+                                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent className="w-[400px] p-0" align="start">
+                                <Command>
+                                  <CommandInput placeholder={`Buscar ${selectedTipo}...`} />
+                                  <CommandList>
+                                    <CommandEmpty>No se encontró {selectedTipo}.</CommandEmpty>
+                                    <CommandGroup>
+                                      {selectedTipo === 'repuesto'
+                                        ? availableRepuestos.map((r) => (
+                                          <CommandItem
+                                            key={r.id}
+                                            value={r.nombre} // Usar nombre para el filtro por defecto de Command
+                                            onSelect={() => {
+                                              setNewItem(prev => ({
+                                                ...prev,
+                                                repuesto_id: r.id,
+                                                nombre: r.nombre,
+                                                precio_unitario: r.precio_venta || 0
+                                              }))
+                                              setOpenCombobox(false)
+                                            }}
+                                          >
+                                            <Check
+                                              className={cn(
+                                                "mr-2 h-4 w-4",
+                                                newItem.repuesto_id === r.id ? "opacity-100" : "opacity-0"
+                                              )}
+                                            />
+                                            <div className="flex flex-col">
+                                              <span>{r.nombre}</span>
+                                              <span className="text-xs text-gray-500">Stock: {r.stock_actual} | Precio: S/ {r.precio_venta}</span>
+                                            </div>
+                                          </CommandItem>
+                                        ))
+                                        : availableServicios.map((s) => (
+                                          <CommandItem
+                                            key={s.id}
+                                            value={s.nombre}
+                                            onSelect={() => {
+                                              setNewItem(prev => ({
+                                                ...prev,
+                                                servicio_id: s.id,
+                                                nombre: s.nombre,
+                                                precio_unitario: s.precio_estandar || 0
+                                              }))
+                                              setOpenCombobox(false)
+                                            }}
+                                          >
+                                            <Check
+                                              className={cn(
+                                                "mr-2 h-4 w-4",
+                                                newItem.servicio_id === s.id ? "opacity-100" : "opacity-0"
+                                              )}
+                                            />
+                                            <div className="flex flex-col">
+                                              <span>{s.nombre}</span>
+                                              <span className="text-xs text-gray-500">Estimado: {s.tiempo_estimado_minutos || 60} min | Precio: S/ {s.precio_estandar}</span>
+                                            </div>
+                                          </CommandItem>
+                                        ))
+                                      }
+                                    </CommandGroup>
+                                  </CommandList>
+                                </Command>
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+
+                          <div>
+                            <Label className="text-xs mb-1.5 block">Cant.</Label>
+                            <Input
+                              type="number"
+                              className="bg-white"
+                              value={newItem.cantidad}
+                              onChange={(e) => setNewItem({ ...newItem, cantidad: parseInt(e.target.value) || 1 })}
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-xs mb-1.5 block">Costo Unit.</Label>
+                            <Input
+                              type="number"
+                              className="bg-white"
+                              value={newItem.precio_unitario}
+                              onChange={(e) => setNewItem({ ...newItem, precio_unitario: parseFloat(e.target.value) || 0 })}
+                            />
+                          </div>
+                          <Button onClick={addItem} size="icon" className="bg-violet-600 hover:bg-violet-700 mb-0.5">
+                            <Plus className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {items.length > 0 && (
+                      <div className="border rounded-md overflow-hidden text-sm">
+                        <div className="bg-gray-100 p-2 font-bold grid grid-cols-[1fr_1fr_auto]">
+                          <span>Detalle</span>
+                          <span className="text-right px-4">Subtotal</span>
+                          <span></span>
+                        </div>
+                        {items.map((item, idx) => (
+                          <div key={idx} className="border-t p-2 grid grid-cols-[1fr_1fr_auto] items-center">
+                            <div className="flex flex-col">
+                              <span className="font-medium">{item.nombre || (item.tipo === 'repuesto' ? 'Repuesto' : 'Servicio')}</span>
+                              <span className="text-xs text-gray-500">{item.cantidad} x S/ {item.precio_unitario} ({item.tipo})</span>
+                            </div>
+                            <span className="text-right px-4 font-medium">S/ {(item.cantidad * item.precio_unitario).toFixed(2)}</span>
+                            <div>
+                              {currentMode === 'edit' && (
+                                <button onClick={() => removeItem(idx)} className="text-red-500 hover:bg-red-50 p-1 rounded">
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        <div className="bg-gray-50 p-2 font-bold grid grid-cols-[1fr_1fr_auto] border-t">
+                          <span>Total Estimado</span>
+                          <span className="text-right px-4 text-violet-700">S/ {calculateTotal().toFixed(2)}</span>
+                          <span></span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {currentMode === 'edit' && (
+                  <div className="flex gap-3 pt-2">
+                    <Button variant="outline" onClick={() => setCurrentMode('view')} className="flex-1">
                       Cancelar
                     </Button>
                     <Button
                       onClick={handleSaveDiagnostic}
                       disabled={saveLoading || !diagnostico.trim()}
-                      className="flex-1"
+                      className="flex-1 bg-violet-600 hover:bg-violet-700 text-white"
                     >
-                      {saveLoading ? (
-                        <>
-                          <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                          Guardando...
-                        </>
-                      ) : (
-                        <>
-                          <Save className="mr-2 h-4 w-4" />
-                          Guardar Diagnóstico
-                        </>
-                      )}
+                      {saveLoading ? 'Guardando...' : <><Save className="h-4 w-4 mr-2" /> Guardar Diagnóstico</>}
                     </Button>
                   </div>
                 )}
               </>
             )}
 
-            {/* Error Alert */}
             {error && (
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
@@ -764,62 +1100,28 @@ export const DiagnosticModal: React.FC<DiagnosticModalProps> = ({
         )}
       </DialogContent>
 
-      {/* Modal de confirmación para cancelar orden */}
       {showCancelConfirm && (
         <Dialog open={showCancelConfirm} onOpenChange={setShowCancelConfirm}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle className="text-red-800">Cancelar Orden de Trabajo</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <p className="text-gray-600">
-                ¿Está seguro que desea cancelar esta orden de trabajo? Esta acción no se puede deshacer.
-              </p>
-              <div className="flex gap-3 justify-end">
-                <Button 
-                  variant="outline" 
-                  onClick={() => setShowCancelConfirm(false)}
-                  disabled={cancelLoading}
-                >
-                  No, mantener
-                </Button>
-                <Button 
-                  onClick={handleCancelOrder}
-                  disabled={cancelLoading}
-                  className="bg-red-600 hover:bg-red-700 text-white"
-                >
-                  {cancelLoading ? (
-                    <>
-                      <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      Cancelando...
-                    </>
-                  ) : (
-                    'Sí, cancelar orden'
-                  )}
-                </Button>
-              </div>
+          <DialogContent><DialogTitle>¿Cancelar Orden?</DialogTitle>
+            <p>Esta acción no se puede deshacer.</p>
+            <div className="flex justify-end gap-2 mt-4">
+              <Button variant="ghost" onClick={() => setShowCancelConfirm(false)}>Volver</Button>
+              <Button variant="destructive" onClick={handleCancelOrder} disabled={cancelLoading}>
+                {cancelLoading ? 'Cancelando...' : 'Confirmar Cancelación'}
+              </Button>
             </div>
           </DialogContent>
         </Dialog>
       )}
 
-      {/* Modal para completar orden */}
-      {(() => {
-        console.log('🔄 Renderizando CompleteOrderModal con props:', {
-          open: showCompleteModal,
-          orden: ordenCompleta || orden,
-          ordenCompleta: ordenCompleta,
-          ordenOriginal: orden
-        });
-        return (
-          <CompleteOrderModal
-            open={showCompleteModal}
-            onOpenChange={setShowCompleteModal}
-            orden={ordenCompleta || orden}
-            onSuccess={handleCompleteOrderSuccess}
-          />
-        );
-      })()}
+      {showCompleteModal && (
+        <CompleteOrderModal
+          open={showCompleteModal}
+          onOpenChange={setShowCompleteModal}
+          orden={ordenCompleta || orden}
+          onSuccess={handleCompleteOrderSuccess}
+        />
+      )}
     </Dialog>
   )
 }

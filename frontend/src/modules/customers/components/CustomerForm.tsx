@@ -23,7 +23,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   isLoading = false
 }) => {
   const { checkDniExists } = useCustomers()
-  
+
   const {
     register,
     handleSubmit,
@@ -37,8 +37,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
       numero_documento: '',
       telefono: '',
       email: '',
-      direccion: '',
-      notas: ''
+      direccion: ''
     }
   })
 
@@ -50,8 +49,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
         numero_documento: customer.numero_documento,
         telefono: customer.telefono || '',
         email: customer.email || '',
-        direccion: customer.direccion || '',
-        notas: customer.notas || ''
+        direccion: customer.direccion || ''
       })
     } else {
       reset({
@@ -59,15 +57,14 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
         numero_documento: '',
         telefono: '',
         email: '',
-        direccion: '',
-        notas: ''
+        direccion: ''
       })
     }
   }, [customer, reset])
 
   const validateDocumentId = async (documentId: string) => {
     if (!documentId) return true
-    
+
     try {
       const exists = await checkDniExists(documentId, customer?.id)
       return !exists || 'Este número de documento ya está registrado'
@@ -79,7 +76,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   const onFormSubmit = async (data: CustomerFormData) => {
     try {
       clearErrors()
-      
+
       // Validate document ID if provided
       if (data.numero_documento) {
         const documentValidation = await validateDocumentId(data.numero_documento)
@@ -88,7 +85,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
           return
         }
       }
-      
+
       await onSubmit(data)
     } catch (error) {
       console.error('Form submission error:', error)

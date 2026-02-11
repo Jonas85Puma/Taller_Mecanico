@@ -13,7 +13,6 @@ export interface CustomerFormData {
   telefono?: string
   email?: string
   direccion?: string
-  notas?: string
 }
 
 export interface CustomerFilters {

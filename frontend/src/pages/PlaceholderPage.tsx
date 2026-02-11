@@ -27,12 +27,12 @@ export const PlaceholderPage: React.FC<PlaceholderPageProps> = ({ title, descrip
 
         <Card className={cn(
           "border shadow-sm",
-          theme === 'dark' ? "bg-slate-900/50 border-slate-800" : "bg-white border-slate-200"
+          theme === 'dark' ? "bg-neutral-950/50 border-neutral-900" : "bg-white border-slate-200"
         )}>
           <CardContent className="flex flex-col items-center justify-center py-24 text-center">
             <div className={cn(
               "p-4 rounded-full mb-4",
-              theme === 'dark' ? "bg-slate-800 text-slate-400" : "bg-slate-50 text-slate-400"
+              theme === 'dark' ? "bg-neutral-900 text-slate-400" : "bg-slate-50 text-slate-400"
             )}>
               <Icon className="h-12 w-12" />
             </div>

@@ -46,7 +46,7 @@ const getStatusBadge = (estado: string) => {
     aprobada: { label: 'Aprobada', variant: 'default' as const, icon: CheckCircle },
     en_progreso: { label: 'En Progreso', variant: 'default' as const, icon: AlertTriangle },
     completada: { label: 'Completada', variant: 'default' as const, icon: CheckCircle },
-    entregada: { label: 'Entregada', variant: 'default' as const, icon: CheckCircle },
+    entregado: { label: 'Entregado', variant: 'default' as const, icon: CheckCircle },
     cancelada: { label: 'Cancelada', variant: 'destructive' as const, icon: AlertTriangle }
   }
 
@@ -81,7 +81,7 @@ export default function OrdenesCompletadasPage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedOrden, setSelectedOrden] = useState<OrdenTrabajoConCliente | null>(null)
   const [detailsModalOpen, setDetailsModalOpen] = useState(false)
-  
+
   // Estados para paginación
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(10)
@@ -95,7 +95,6 @@ export default function OrdenesCompletadasPage() {
     setError('')
     try {
       const data = await ordenesTrabajoService.getOrdenesCompletadas(pagina, pageSize)
-      console.log('Órdenes completadas cargadas:', data)
       setOrdenes(data.ordenes)
       setTotalCount(data.total)
       setTotalPages(Math.ceil(data.total / pageSize))
@@ -123,9 +122,8 @@ export default function OrdenesCompletadasPage() {
   // Efecto para búsqueda con debounce
   useEffect(() => {
     if (searchTerm.trim() === '') return
-    
+
     const timeoutId = setTimeout(() => {
-      console.log('🔍 OrdenesCompletadasPage: Ejecutando búsqueda:', searchTerm)
       setCurrentPage(1)
       cargarOrdenesCompletadas(1)
     }, 500)
@@ -156,13 +154,8 @@ export default function OrdenesCompletadasPage() {
   }
 
   const handleVerDetalles = (orden: OrdenTrabajoConCliente) => {
-    console.log('🔍 Abriendo modal de detalles para orden:', orden.id)
     setSelectedOrden(orden)
     setDetailsModalOpen(true)
-    
-    console.log('📋 Detalles cargados desde consulta principal:', { 
-      detalles: orden.ot_detalles 
-    })
   }
 
   return (
@@ -330,7 +323,7 @@ export default function OrdenesCompletadasPage() {
                         <ChevronLeft className="h-4 w-4" />
                         Anterior
                       </Button>
-                      
+
                       <div className="flex items-center gap-1">
                         {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
                           const pageNumber = i + 1
@@ -347,7 +340,7 @@ export default function OrdenesCompletadasPage() {
                           )
                         })}
                       </div>
-                      
+
                       <Button
                         variant="outline"
                         size="sm"
@@ -375,7 +368,7 @@ export default function OrdenesCompletadasPage() {
                 Detalles de la Orden #{selectedOrden?.numero_orden}
               </DialogTitle>
             </DialogHeader>
-            
+
             {selectedOrden && (
               <div className="space-y-6">
                 {/* Información General */}
@@ -401,9 +394,9 @@ export default function OrdenesCompletadasPage() {
                         <p className="text-gray-600 dark:text-gray-300">{selectedOrden.clientes?.telefono || 'No disponible'}</p>
                       </div>
                       <div>
-                          <span className="font-medium">Email:</span>
-                          <p className="text-gray-600 dark:text-gray-300">{selectedOrden.clientes?.email || 'No disponible'}</p>
-                        </div>
+                        <span className="font-medium">Email:</span>
+                        <p className="text-gray-600 dark:text-gray-300">{selectedOrden.clientes?.email || 'No disponible'}</p>
+                      </div>
                     </CardContent>
                   </Card>
 

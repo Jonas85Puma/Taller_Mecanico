@@ -11,9 +11,36 @@ export class UsuariosService {
       .from('perfiles')
       .select('*')
       .order('nombre_completo', { ascending: true });
-    
+
     if (error) throw error;
     return data;
+  }
+
+  // Obtener usuarios con paginación, búsqueda y filtros
+  static async getUsers(page: number = 1, limit: number = 10, search: string = '') {
+    let query = supabase
+      .from('perfiles')
+      .select('*', { count: 'exact' });
+
+    if (search) {
+      query = query.or(`nombre_completo.ilike.%${search}%,dni.ilike.%${search}%,email.ilike.%${search}%`);
+    }
+
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
+
+    const { data, error, count } = await query
+      .order('created_at', { ascending: false, nullsFirst: false })
+      .range(from, to);
+
+    if (error) throw error;
+
+    return {
+      data: data || [],
+      count: count || 0,
+      page,
+      totalPages: Math.ceil((count || 0) / limit)
+    };
   }
 
   // Obtener perfil por ID
@@ -23,7 +50,7 @@ export class UsuariosService {
       .select('*')
       .eq('id', id)
       .single();
-    
+
     if (error) throw error;
     return data;
   }
@@ -35,7 +62,7 @@ export class UsuariosService {
       .select('*')
       .eq('dni', dni)
       .single();
-    
+
     if (error) throw error;
     return data;
   }
@@ -47,7 +74,7 @@ export class UsuariosService {
       .insert(perfil)
       .select()
       .single();
-    
+
     if (error) throw error;
     return data;
   }
@@ -60,7 +87,7 @@ export class UsuariosService {
       .eq('id', id)
       .select()
       .single();
-    
+
     if (error) throw error;
     return data;
   }
@@ -71,7 +98,7 @@ export class UsuariosService {
       .from('perfiles')
       .delete()
       .eq('id', id);
-    
+
     if (error) throw error;
     return true;
   }
@@ -83,7 +110,7 @@ export class UsuariosService {
       .select('*')
       .eq('rol', rol)
       .order('nombre_completo', { ascending: true });
-    
+
     if (error) throw error;
     return data;
   }
@@ -95,7 +122,7 @@ export class UsuariosService {
       .select('*')
       .eq('activo', true)
       .order('nombre_completo', { ascending: true });
-    
+
     if (error) throw error;
     return data;
   }
@@ -108,7 +135,7 @@ export class UsuariosService {
       .eq('rol', 'mecanico')
       .eq('activo', true)
       .order('nombre_completo', { ascending: true });
-    
+
     if (error) throw error;
     return data;
   }
@@ -120,25 +147,84 @@ export class UsuariosService {
       .select('*')
       .ilike('nombre_completo', `%${searchTerm}%`)
       .order('nombre_completo', { ascending: true });
-    
+
     if (error) throw error;
     return data;
   }
 
-  // Cambiar contraseña (usando Supabase Auth)
+  // Cambiar contraseña (usando Supabase Auth para usuario propio)
   static async updatePassword(newPassword: string) {
     const { data, error } = await supabase.auth.updateUser({
       password: newPassword
     });
-    
+
     if (error) throw error;
     return data;
+  }
+
+  // Admin: Cambiar contraseña de otro usuario
+  static async adminUpdateUserPassword(userId: string, newPassword: string) {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+
+      if (!token) throw new Error('No sesión activa');
+
+      // We use the local Express API because Supabase Client cannot update other users' passwords
+      const response = await fetch(`http://localhost:3001/api/admin/users/${userId}/password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ password: newPassword })
+      });
+
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || 'Error al actualizar contraseña');
+      }
+
+      return await response.json();
+    } catch (error) {
+      console.error("Admin password update failed:", error);
+      throw error;
+    }
+  }
+
+  // Admin: Actualizar usuario completo (Email + Perfil)
+  static async adminUpdateUser(id: string, updates: any) {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+
+      if (!token) throw new Error('No sesión activa');
+
+      const response = await fetch(`http://localhost:3001/api/admin/users/${id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(updates)
+      });
+
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || 'Error al actualizar usuario');
+      }
+
+      return await response.json();
+    } catch (error) {
+      console.error("Admin user update failed:", error);
+      throw error;
+    }
   }
 
   // Obtener perfil del usuario actual
   static async getCurrentUserProfile() {
     const { data: { user } } = await supabase.auth.getUser();
-    
+
     if (!user) {
       throw new Error('No hay usuario autenticado');
     }
@@ -149,7 +235,7 @@ export class UsuariosService {
   // Actualizar perfil del usuario actual
   static async updateCurrentUserProfile(updates: PerfilUpdate) {
     const { data: { user } } = await supabase.auth.getUser();
-    
+
     if (!user) {
       throw new Error('No hay usuario autenticado');
     }
@@ -162,9 +248,9 @@ export class UsuariosService {
     const { data, error } = await supabase
       .from('perfiles')
       .select('rol, activo');
-    
+
     if (error) throw error;
-    
+
     const stats = {
       totalUsuarios: data?.length || 0,
       usuariosActivos: (data || []).filter((u: any) => u.activo).length || 0,
@@ -173,7 +259,7 @@ export class UsuariosService {
       mecanicos: (data || []).filter((u: any) => u.rol === 'mecanico').length || 0,
       recepcionistas: (data || []).filter((u: any) => u.rol === 'recepcionista').length || 0
     };
-    
+
     return stats;
   }
 }

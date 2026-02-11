@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { Alert, AlertDescription } from '../ui/alert'
 import { ClientesService } from '../../services/clientesService'
-import { validateDNI, validateRequiredText, getValidationMessage } from '../../utils/validations'
+import { validateDNI, validateRequiredText, getValidationMessage, sanitizeInput, validateNoXSS, validatePlate } from '../../utils/validations'
 import { useAuth } from '../../hooks/useAuth'
 import { UsuariosService } from '../../services/usuariosService'
 import type { Perfil } from '../../types/database'
@@ -107,7 +107,7 @@ export const GenerateOrderModal: React.FC<GenerateOrderModalProps> = ({
       // Paso 1: Buscar primero en la base de datos local
       console.log('Buscando cliente en base de datos local...')
       let supabaseError = false
-      
+
       try {
         const localCustomer = await ClientesService.getByDni(dni)
         if (localCustomer) {
@@ -123,19 +123,19 @@ export const GenerateOrderModal: React.FC<GenerateOrderModalProps> = ({
         }
       } catch (localError: unknown) {
         console.log('Error al consultar base de datos local:', localError)
-        
+
         // Verificar si es un error de Supabase (406, API key, etc.)
         const errorMessage = localError instanceof Error ? localError.message : String(localError)
-        if (errorMessage.includes('406') || 
-            errorMessage.includes('No API key') || 
-            errorMessage.includes('Not Acceptable') ||
-            errorMessage.includes('authentication')) {
+        if (errorMessage.includes('406') ||
+          errorMessage.includes('No API key') ||
+          errorMessage.includes('Not Acceptable') ||
+          errorMessage.includes('authentication')) {
           supabaseError = true
           console.error('Error de configuración de Supabase detectado. No se consultará RENIEC para evitar pérdida de créditos.')
           setError('Error de configuración de la base de datos. Por favor contacte al administrador del sistema.')
           return
         }
-        
+
         console.log('Cliente no encontrado en base de datos local, consultando RENIEC...')
       }
 
@@ -143,22 +143,22 @@ export const GenerateOrderModal: React.FC<GenerateOrderModalProps> = ({
       if (!supabaseError) {
         console.log('Consultando RENIEC...')
         const reniecResponse = await fetch(`http://localhost:3001/api/reniec/dni/${dni}`)
-        
+
         if (!reniecResponse.ok) {
           throw new Error('No se pudo consultar la información del DNI')
         }
 
         const reniecResponse_data = await reniecResponse.json()
         console.log('Cliente encontrado en RENIEC:', reniecResponse_data)
-        
+
         // Extraer datos del objeto response
         const reniecData = reniecResponse_data.data || reniecResponse_data
-        
+
         // Actualizar el estado con los datos de RENIEC
         setCustomerData({
           numero_documento: reniecData.dni,
-          nombre_completo: reniecData.nombre_completo || 
-                           `${reniecData.nombres || ''} ${reniecData.apellido_paterno || ''} ${reniecData.apellido_materno || ''}`.trim()
+          nombre_completo: reniecData.nombre_completo ||
+            `${reniecData.nombres || ''} ${reniecData.apellido_paterno || ''} ${reniecData.apellido_materno || ''}`.trim()
         })
         setDataSource('reniec')
         setStep('form')
@@ -173,13 +173,29 @@ export const GenerateOrderModal: React.FC<GenerateOrderModalProps> = ({
   }
 
   const handleCreateOrder = async () => {
-    if (!validateRequiredText(problema, 10)) {
+    // Validar y sanitizar entrada del problema
+    const sanitizedProblema = sanitizeInput(problema)
+
+    if (!validateNoXSS(problema)) {
+      setError('La descripción contiene caracteres no permitidos')
+      return
+    }
+
+    if (!validateRequiredText(sanitizedProblema, 10)) {
       setError(getValidationMessage('descripción del problema', 'required') + ' (mínimo 10 caracteres)')
       return
     }
 
-    if (!placa.trim()) {
+    // Validar y sanitizar placa
+    const sanitizedPlaca = sanitizeInput(placa).toUpperCase()
+
+    if (!sanitizedPlaca.trim()) {
       setError('La placa del vehículo es requerida')
+      return
+    }
+
+    if (!validatePlate(sanitizedPlaca)) {
+      setError(getValidationMessage('placa', 'plate'))
       return
     }
 
@@ -191,43 +207,24 @@ export const GenerateOrderModal: React.FC<GenerateOrderModalProps> = ({
       if (!customerData) {
         throw new Error('No se puede crear la orden sin datos del cliente')
       }
-      
+
       if (!perfil || !perfil.organizacion_id) {
         console.error('Perfil o ID de organización faltante:', perfil)
         throw new Error('No se pudo cargar la información de la organización. Su usuario podría no estar asociado a un taller.')
       }
 
-      // Si los datos provienen de RENIEC, guardar el cliente en la base de datos primero
-      if (dataSource === 'reniec') {
-        try {
-          console.log('Guardando cliente de RENIEC en base de datos local...')
-          
-          // Asegurarnos de que el organizacion_id sea un UUID válido
-          const orgId = perfil.organizacion_id
-          
-          await ClientesService.create({
-            numero_documento: customerData.numero_documento,
-            nombre_completo: customerData.nombre_completo,
-            organizacion_id: orgId,
-            direccion: '', // RENIEC no proporciona dirección
-            telefono: '',
-            email: ''
-          })
-          console.log('Cliente de RENIEC guardado exitosamente.')
-        } catch (saveError: any) {
-          console.error('Error al guardar cliente:', saveError)
-          throw new Error('Error al guardar cliente en la base de datos: ' + (saveError.message || 'Error desconocido'))
-        }
-      }
+      // Nota: El cliente de RENIEC se guarda automáticamente en el API cuando es_ticket_inicial es true
+      // No es necesario guardarlo aquí para evitar duplicados
 
       console.log('Creando orden con reutilización de vehículo por placa')
-      
+
       // Crear la orden de trabajo con placa para reutilizar vehículo existente
+      // Nota: kilometraje y nivel_combustible se llenan después en DiagnosticModal o CompleteOrderModal
       const requestBody = {
-        diagnostico_cliente: problema,
+        diagnostico_cliente: sanitizedProblema,
         recepcionista_id: user?.id || '',
         organizacion_id: perfil.organizacion_id || '',
-        placa: placa.trim(),
+        placa: sanitizedPlaca,
         es_ticket_inicial: true,
         datos_reniec: {
           numero_documento: customerData.numero_documento,
@@ -258,7 +255,7 @@ export const GenerateOrderModal: React.FC<GenerateOrderModalProps> = ({
 
       const newOrder = await orderResponse.json()
       console.log('Orden creada:', newOrder)
-      
+
       setSuccess(true)
       setTimeout(() => {
         handleModalClose(false)
@@ -393,7 +390,7 @@ export const GenerateOrderModal: React.FC<GenerateOrderModalProps> = ({
                       {dataSource === 'reniec' && (
                         <div className="md:col-span-2 p-3 bg-blue-50 rounded-lg border border-blue-200 dark:border-0">
                           <p className="text-sm text-blue-800">
-                            <strong>Datos básicos de RENIEC:</strong> Solo se muestran nombre y apellidos. 
+                            <strong>Datos básicos de RENIEC:</strong> Solo se muestran nombre y apellidos.
                             Los datos adicionales (dirección, teléfono, etc.) se solicitarán al registrar al cliente.
                           </p>
                         </div>
@@ -421,6 +418,7 @@ export const GenerateOrderModal: React.FC<GenerateOrderModalProps> = ({
                       Si la placa ya existe, se reutilizará el vehículo existente
                     </p>
                   </div>
+
                   <div>
                     <Label htmlFor="problema">Descripción del Problema *</Label>
                     <Textarea

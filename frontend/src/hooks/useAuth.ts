@@ -5,6 +5,9 @@ import { AuthContext } from '@/contexts/AuthContextDefinition'
 export interface AuthContextType {
   user: User | null
   session: AuthSession | null
+  // Definimos un tipo básico para el perfil para evitar dependencias circulares complejas
+  // Idealmente importariamos el tipo Perfil exacto, pero 'any' o un tipo parcial es seguro aquí por ahora
+  perfil: any | null
   loading: boolean
   signIn: (email: string, password: string) => Promise<{ error?: string }>
   signUp: (email: string, password: string, userData: { nombre: string; apellido: string; rol: string }) => Promise<{ error?: string }>

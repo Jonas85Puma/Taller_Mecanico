@@ -2,12 +2,14 @@ import React from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 
+
 interface ProtectedRouteProps {
   children: React.ReactNode
+  allowedRoles?: string[]
 }
 
-export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
-  const { user, loading } = useAuth()
+export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
+  const { user, loading, perfil } = useAuth()
   const location = useLocation()
 
   // Mostrar loading mientras se verifica la autenticación
@@ -25,6 +27,12 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
   // Si no hay usuario autenticado, redirigir al login
   if (!user) {
     return <Navigate to="/auth" state={{ from: location }} replace />
+  }
+
+  // Si se requieren roles específicos y el perfil no está cargado o no tiene el rol
+  if (allowedRoles && (!perfil || !allowedRoles.includes(perfil.rol))) {
+    // Redirigir a dashboard si no tiene permiso (o 403 si prefieres)
+    return <Navigate to="/dashboard" replace />
   }
 
   // Si el usuario está autenticado, mostrar el contenido protegido
